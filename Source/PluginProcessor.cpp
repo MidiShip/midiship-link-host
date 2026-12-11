@@ -40,19 +40,30 @@ static juce::AudioParameterFloat* makeValueParam (int row)
 
 static int64_t msNow() { return (int64_t) juce::Time::getMillisecondCounter(); }
 
-// Отладка: только если существует файл /tmp/midiship-link-host-debug
+// Debug log: compiled in only with MIDISHIP_HOST_DEBUG=1 (Debug builds or -DMIDISHIP_HOST_DEBUG=ON);
+// release builds never write a log. In a debug build it is written only if /tmp/midiship-link-host-debug exists.
+#ifndef MIDISHIP_HOST_DEBUG
+ #define MIDISHIP_HOST_DEBUG 0
+#endif
+
 bool LinkHostProcessor::debugEnabled()
 {
+   #if MIDISHIP_HOST_DEBUG
     static const bool on = juce::File ("/tmp/midiship-link-host-debug").exists();
     return on;
+   #else
+    return false;
+   #endif
 }
 
-void LinkHostProcessor::debugText (const juce::String& s)
+void LinkHostProcessor::debugText ([[maybe_unused]] const juce::String& s)
 {
+   #if MIDISHIP_HOST_DEBUG
     if (! debugEnabled()) return;
     juce::File f ("/tmp/midiship-link-host.log");
     if (f.getSize() > 8 * 1024 * 1024) f.deleteFile();
     f.appendText (juce::String (juce::Time::getMillisecondCounterHiRes(), 1) + "  #" + juce::String (instanceId) + " " + s + "\n");
+   #endif
 }
 
 bool LinkHostProcessor::stripNameMatches (const juce::String& strip, const juce::String& track)

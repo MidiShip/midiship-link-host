@@ -49,9 +49,7 @@ bool LinkHostProcessor::followReaperSelection()
     if (sel && ! reaperWasSelected)
     {
         port->claimOwner (this);
-        if (debugEnabled())
-            juce::File ("/tmp/midiship-link.log").appendText (juce::String (juce::Time::getMillisecondCounterHiRes(), 1)
-                + "  REAPER #" + juce::String (instanceId) + " track \"" + trackName + "\" selected -> drive\n");
+        debugText ("REAPER track \"" + trackName + "\" selected -> drive");
     }
     reaperWasSelected = sel;
     return true;

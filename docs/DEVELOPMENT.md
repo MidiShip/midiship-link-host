@@ -24,9 +24,13 @@ LINKHOST_JUMP=1 build/LinkHostTest_artefacts/Release/LinkHostTest   # timeline-j
 Always build the test with `--config Release` (the default Xcode configuration is Debug).
 
 ## Debug log
-`touch /tmp/midiship-link-host-debug` enables `/tmp/midiship-link-host.log`. Every motor target is logged with
-its source: A automation/GUI, F synth, I start/preset, D deferred settle, R resend, P after stop, V screen keep.
-Remove the file to turn logging off.
+Release builds contain no logging code and write nothing except the plug-in list cache and blacklist in
+`~/Library/Application Support/MidiShip/LinkHost/`.
+
+The debug log exists only in Debug builds or when configured with `cmake -B build -DMIDISHIP_HOST_DEBUG=ON`.
+In such a build, `touch /tmp/midiship-link-host-debug` enables `/tmp/midiship-link-host.log`: every motor target
+is logged with its source (A automation/GUI, F synth, I start/preset, D deferred settle, R resend, P after stop,
+V screen keep). Remove the file to turn logging off.
 
 ## Device protocol
 See [SYSEX.md](../SYSEX.md).

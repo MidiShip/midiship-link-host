@@ -45,7 +45,16 @@ target_sources(MidiShipLinkHost PRIVATE
 target_include_directories(MidiShipLinkHost PRIVATE
     ${JUCE_SOURCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK)
 
+# Debug log (/tmp/midiship-link-host.log): only in Debug builds or with -DMIDISHIP_HOST_DEBUG=ON.
+option(MIDISHIP_HOST_DEBUG "Compile in the debug log" OFF)
+if (MIDISHIP_HOST_DEBUG)
+    set(MSH_DEBUG_DEF MIDISHIP_HOST_DEBUG=1)
+else()
+    set(MSH_DEBUG_DEF $<$<CONFIG:Debug>:MIDISHIP_HOST_DEBUG=1>)
+endif()
+
 target_compile_definitions(MidiShipLinkHost PUBLIC
+    ${MSH_DEBUG_DEF}
     JUCE_PLUGINHOST_AU=1
     JUCE_PLUGINHOST_VST3=1
     JUCE_WEB_BROWSER=0
@@ -77,6 +86,7 @@ target_sources(LinkHostTest PRIVATE
 target_include_directories(LinkHostTest PRIVATE
     ${JUCE_SOURCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK)
 target_compile_definitions(LinkHostTest PRIVATE
+    ${MSH_DEBUG_DEF}
     JUCE_PLUGINHOST_AU=1
     JUCE_PLUGINHOST_VST3=1
     JUCE_MODAL_LOOPS_PERMITTED=1
