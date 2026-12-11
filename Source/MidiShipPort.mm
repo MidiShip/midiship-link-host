@@ -7,7 +7,7 @@
 #include <notify.h>
 #include <stdlib.h>
 
-// MidiShip Link Host: свой виртуальный порт Mackie (отдельный от MidiShip Link / Link FX)
+// MidiShip Link Host: свой виртуальный порт Mackie
 #define MS_SURFACE_NAME CFSTR ("MidiShip Link Host Surface")
 #define MS_SURFACE_ID   0x4D534853
 #include <unistd.h>
@@ -71,7 +71,7 @@ MidiShipPort::MidiShipPort()
 {
     selfRef = this;
 
-    // Общее имя уведомления с MidiShip Link: арбитраж «главного» идёт между ВСЕМИ плагинами MidiShip.
+    // Общее имя уведомления: арбитраж «главного» идёт между всеми экземплярами плагинов MidiShip.
     // Another process (Logic may host plug-ins out of process) claimed the device: we stop sending.
     selfToken = (((uint64_t) arc4random()) << 32 | arc4random()) | 1;
     notify_register_check (kClaimNotification, &notifyPostToken);

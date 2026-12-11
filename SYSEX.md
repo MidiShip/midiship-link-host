@@ -47,8 +47,8 @@ Example DUMP: `F0 7D 4D 53 46 00  00 01 0B 15 07 00  00 01 0B 15 07 00 ... F7`.
 2. A change made in the plugin (OLED picker, Edit CC on the plugin, Learn, Reset, preset change)
    is sent 500 ms after the last change, not while the plugin is in Edit CC (only after "Saved"):
    for every changed preset `01` ×4, `02`, `03`; then `04` if the current preset changed; then `05` SAVE.
-3. Every SysEx sent or received is written to the debug log (`/tmp/midiship-link.log`, when
-   `/tmp/midiship-link-debug` exists).
+3. Every SysEx sent or received is written to the debug log (`/tmp/midiship-link-host.log`, when
+   `/tmp/midiship-link-host-debug` exists).
 
 ## Wi-Fi path (works with the current firmware)
 

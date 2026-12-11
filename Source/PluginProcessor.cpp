@@ -928,7 +928,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
             if (m.getMessage().getRawDataSize() == 3)
                 learnFeed (m.getMessage().getRawData()[0], m.getMessage().getRawData()[1], m.getMessage().getRawData()[2]);
 
-    // --- Follow selected track (см. link-plugin): живой MIDI с прибора на входе этого трека = он главный ---
+    // --- Follow selected track: живой MIDI с прибора на входе этого трека = он главный ---
     const bool follow = followTrack.load();
     if (follow)
     {

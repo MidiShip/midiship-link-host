@@ -1,6 +1,6 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// MidiShip Link Host Select — MIDI Remote script for Cubase (separate from MidiShip Link's script).
+// MidiShip Link Host Select — MIDI Remote script for Cubase.
 // Talks to the MidiShip Link Host plug-in over the IAC bus "MidiShip Host Select":
 //   selected track name:  F0 7D 4D 53 50 <name, 7-bit ASCII> F7
 //      -> the plug-in on that track drives MidiShip-M

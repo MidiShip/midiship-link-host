@@ -1,6 +1,6 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// MidiShip Link Host — вид устройства (копия редактора link-plugin как Component): original GUI in the style of the MidiShip-M controller
+// MidiShip Link Host — вид устройства: original GUI in the style of the MidiShip-M controller
 // (matte black box, four 100 mm faders with aluminium caps, OLED, knurled encoder knob).
 #pragma once
 

@@ -6,7 +6,6 @@
 //   фейдер MidiShip-M  -> Fader N (автоматизация хоста, Touch/Latch по нотам касания) -> параметр синта
 //   параметр синта (ручка в его окне, его автоматизация, пресет) -> Value N -> CC на мотор MidiShip-M
 // Связь с прибором — напрямую через CoreMIDI (MidiShipPort), т.к. Logic не даёт инструменту MIDI-выход.
-// Код прибора (пресеты, OLED, follow-track, SysEx/Wi-Fi) скопирован из link-plugin и доработан.
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>

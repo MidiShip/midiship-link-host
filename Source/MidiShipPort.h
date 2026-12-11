@@ -1,6 +1,6 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// MidiShip Link Host (копия из link-plugin) — прямое CoreMIDI-соединение с контроллером MidiShip-M.
+// MidiShip Link Host — прямое CoreMIDI-соединение с контроллером MidiShip-M.
 // Один общий объект на процесс (SharedResourcePointer): все экземпляры плагина
 // шлют в один и тот же порт и получают входящие CC от фейдеров.
 #pragma once
@@ -63,7 +63,7 @@ public:
     uint32_t getOwnerSeq() const noexcept          { return ownerSeq.load(); }
     void pumpOwnership();                          // message thread: tells other processes about a claim
 
-    // Virtual Mackie Control surface "MidiShip Link Surface": Logic tells it which track is selected.
+    // Virtual Mackie Control surface "MidiShip Link Host Surface": Logic tells it which track is selected.
     // Created on first use (message thread). Selection: Note On 0x18+strip (select LED), names: LCD top row.
     void enableSurface();
     bool surfaceExists() const noexcept      { return surfaceDst != 0; }
@@ -130,7 +130,7 @@ private:
     std::atomic<uint32_t>  ownerSeq { 0 };
     std::atomic<bool>      claimToPost { false };
     int notifyListenToken = -1, notifyPostToken = -1;   // Darwin notify: claims across processes and bundles
-    uint64_t selfToken = 0;                              // this port object (MidiShip Link, Link FX, Link Host each have one)
+    uint64_t selfToken = 0;                              // this port object (one per MidiShip plug-in)
 
     void handleSurfaceWords (const uint32_t* words, uint32_t count);   // CoreMIDI thread
     void handleSelectWords (const uint32_t* words, uint32_t count);    // CoreMIDI thread: "MidiShip Select" bus
