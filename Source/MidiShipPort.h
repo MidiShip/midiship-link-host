@@ -1,0 +1,157 @@
+// Copyright (c) 2026 MidiShip
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// MidiShip Link Host (копия из link-plugin) — прямое CoreMIDI-соединение с контроллером MidiShip-M.
+// Один общий объект на процесс (SharedResourcePointer): все экземпляры плагина
+// шлют в один и тот же порт и получают входящие CC от фейдеров.
+#pragma once
+
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <vector>
+#include <map>
+
+class MidiShipPort
+{
+public:
+    struct Listener
+    {
+        virtual ~Listener() = default;
+        // Вызывается из потока CoreMIDI. status — полный байт статуса (0xB0 | ch).
+        virtual void midiFromDevice (uint8_t status, uint8_t data1, uint8_t data2) = 0;
+        // Complete SysEx from the device, without F0/F7. CoreMIDI thread.
+        virtual void sysexFromDevice (const uint8_t*, size_t) {}
+    };
+
+    MidiShipPort();
+    ~MidiShipPort();
+
+    // Реалтайм-безопасно: без аллокаций и блокировок. hostTime — mach_absolute_time-единицы, 0 = сейчас.
+    void sendShort (uint8_t status, uint8_t data1, uint8_t data2, uint64_t hostTime);
+    void sendCC14 (int channel0, int cc, int value14, bool hiRes, uint64_t hostTime);
+    void sendCC32 (int channel0, int cc, uint32_t value32, uint64_t hostTime);   // MIDI 2.0 UMP CC
+
+    // SysEx (payload without F0 / F7), sent as UMP type 3 packets. Not for the audio thread.
+    void sendSysEx (const uint8_t* payload, size_t size);
+
+    void addListener (Listener*);
+    void removeListener (Listener*);
+
+    // Выбор устройства по подстроке имени (по умолчанию "MidiShip-M"). Вызывать из message thread.
+    void setPreferredName (const juce::String& name);
+    juce::String getPreferredName() const;
+    juce::StringArray getDestinationNames() const;
+
+    bool isConnected() const noexcept       { return destination.load() != 0; }
+    juce::String getConnectedName() const;
+    void rescanNow() { rescan(); }
+    int  getSetupError() const noexcept { return setupError; }
+
+    std::function<void()> onDevicesChanged;   // message thread
+
+    // "Follow selected track": which plugin instance drives MidiShip-M. Realtime-safe.
+    // 0 = nobody claimed yet (every instance may send), kExternal = an instance in another process.
+    static constexpr uintptr_t kExternal = 1;
+    void claimOwner (const void* who) noexcept
+    {
+        const auto v = (uintptr_t) who;
+        if (owner.exchange (v) != v) { ownerSeq.fetch_add (1); claimToPost = true; }
+    }
+    void releaseOwner (const void* who) noexcept   { auto v = (uintptr_t) who; owner.compare_exchange_strong (v, 0); }
+    bool isOwner (const void* who) const noexcept  { const auto o = owner.load(); return o == 0 || o == (uintptr_t) who; }
+    uint32_t getOwnerSeq() const noexcept          { return ownerSeq.load(); }
+    void pumpOwnership();                          // message thread: tells other processes about a claim
+
+    // Virtual Mackie Control surface "MidiShip Link Surface": Logic tells it which track is selected.
+    // Created on first use (message thread). Selection: Note On 0x18+strip (select LED), names: LCD top row.
+    void enableSurface();
+    bool surfaceExists() const noexcept      { return surfaceDst != 0; }
+    bool surfaceHandshake() const noexcept   { return surfaceConnected.load(); }
+    uint32_t getSurfaceSeq() const noexcept  { return surfaceSeq.load(); }
+    juce::String getSelectedStripName() const;
+    // Cubase MIDI Remote feedback: the selected track's Quick Control k (0..3 faders, 4 encoder) changed in the host
+    // (F0 7D 4D 53 51 k hi lo F7). Value 0..16383, seq bumps on every message; selectMs = time of the last selection.
+    static constexpr int kFeedbackSlots = 5;
+    std::atomic<int>      feedbackValue[kFeedbackSlots] { -1, -1, -1, -1, -1 };
+    std::atomic<uint32_t> feedbackSeq[kFeedbackSlots] {};
+    std::atomic<int64_t>  selectMs { 0 };   // "" = no selected strip in the visible bank
+    bool isOwnerStrict (const void* who) const noexcept { return owner.load() == (uintptr_t) who; }
+
+    // Learned link "Mackie strip name -> plugin instance" (Logic gives plug-ins the channel strip name,
+    // Mackie shows the track name; they may differ). Message thread.
+    void setAlias (const juce::String& name, const void* who)
+    {
+        std::lock_guard<std::mutex> g (lock);
+        for (auto it = aliases.begin(); it != aliases.end();)
+            it = (it->second == (uintptr_t) who || it->first == name) ? aliases.erase (it) : std::next (it);
+        if (name.isNotEmpty()) aliases[name] = (uintptr_t) who;
+    }
+    void setTrackName (const void* who, const juce::String& name)
+    {
+        std::lock_guard<std::mutex> g (lock);
+        if (name.isEmpty()) trackNames.erase ((uintptr_t) who); else trackNames[(uintptr_t) who] = name;
+    }
+    juce::StringArray getTrackNames() const
+    {
+        std::lock_guard<std::mutex> g (lock);
+        juce::StringArray a;
+        for (auto& kv : trackNames) a.add (kv.second);
+        return a;
+    }
+    uintptr_t aliasOwner (const juce::String& name) const
+    {
+        std::lock_guard<std::mutex> g (lock);
+        auto it = aliases.find (name);
+        return it == aliases.end() ? 0 : it->second;
+    }
+
+    // Время
+    static uint64_t nowHostTime() noexcept;
+    static uint64_t nanosToHostTime (uint64_t ns) noexcept;
+    static int64_t  hostTimeToNanos (int64_t ht) noexcept;
+
+private:
+    void rescan();                           // message thread
+    void handlePacketWords (const uint32_t* words, uint32_t count);
+
+    uint32_t client = 0, outPort = 0, inPort = 0;
+    std::atomic<uint32_t> destination { 0 };
+    uint32_t connectedSource = 0;
+    int setupError = 0;   // OSStatus создания клиента/портов CoreMIDI (0 = ок)
+
+    mutable std::mutex lock;                 // имена, список слушателей
+    juce::String preferredName { "MidiShip-M" };
+    juce::String connectedName;
+    std::vector<Listener*> listeners;
+    std::vector<uint8_t>   sysexIn;          // CoreMIDI thread: SysEx being assembled
+
+    std::atomic<uintptr_t> owner { 0 };
+    std::atomic<uint32_t>  ownerSeq { 0 };
+    std::atomic<bool>      claimToPost { false };
+    int notifyListenToken = -1, notifyPostToken = -1;   // Darwin notify: claims across processes and bundles
+    uint64_t selfToken = 0;                              // this port object (MidiShip Link, Link FX, Link Host each have one)
+
+    void handleSurfaceWords (const uint32_t* words, uint32_t count);   // CoreMIDI thread
+    void handleSelectWords (const uint32_t* words, uint32_t count);    // CoreMIDI thread: "MidiShip Select" bus
+    uint32_t selectPort = 0, selectSource = 0;
+    std::vector<uint32_t> selectSources;            // every other source: the select SysEx is recognised anywhere
+    std::vector<uint8_t> selectSx;
+    juce::String selectedFullName;                  // from the Cubase MIDI Remote script (full track name)
+    std::atomic<bool> haveFullName { false };
+    void surfaceSysEx();
+    void surfaceSend (std::initializer_list<uint8_t> payload);
+    uint32_t surfaceSrc = 0, surfaceDst = 0;
+    std::vector<uint8_t> surfaceSx;
+    char lcdTop[56] {};
+    std::atomic<int> selectedStrip { -1 };
+    std::atomic<uint32_t> surfaceSeq { 0 };
+    std::atomic<bool> surfaceConnected { false };
+    std::map<juce::String, uintptr_t> aliases;
+    std::map<uintptr_t, juce::String> trackNames;
+
+    juce::WeakReference<MidiShipPort> selfRef;
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (MidiShipPort)
+    JUCE_DECLARE_NON_COPYABLE (MidiShipPort)
+};

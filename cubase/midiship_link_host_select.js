@@ -1,0 +1,89 @@
+// Copyright (c) 2026 MidiShip
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// MidiShip Link Host Select — MIDI Remote script for Cubase (separate from MidiShip Link's script).
+// Talks to the MidiShip Link Host plug-in over the IAC bus "MidiShip Host Select":
+//   selected track name:  F0 7D 4D 53 50 <name, 7-bit ASCII> F7
+//      -> the plug-in on that track drives MidiShip-M
+//   Quick Control value:  F0 7D 4D 53 51 <k 0..4> <hi> <lo> F7   (14 bit)
+//      -> the selected track's Quick Controls 1-4 = faders 1-4, 5 = encoder:
+//         when the instrument parameter changes in Cubase (mouse, synth automation),
+//         the plug-in window and the motor follow it.
+'use strict'
+var midiremote_api = require('midiremote_api_v1')
+
+var driver = midiremote_api.makeDeviceDriver('midiship', 'link_host_select', 'MidiShip Link Host')
+var midiInput = driver.mPorts.makeMidiInput('MidiShip Host Select')
+var midiOutput = driver.mPorts.makeMidiOutput('MidiShip Host Select')
+
+driver.makeDetectionUnit().detectPortPair(midiInput, midiOutput)
+    .expectInputNameContains('MidiShip Host Select')
+    .expectOutputNameContains('MidiShip Host Select')
+
+var SLOTS = 5
+var controls = []
+for (var k = 0; k < SLOTS; ++k) {
+    if (k < 4) {
+        controls[k] = driver.mSurface.makeFader(k * 2, 0, 2, 6)
+        controls[k].setTypeVertical()
+    } else {
+        controls[k] = driver.mSurface.makeKnob(8, 1, 2, 2)
+    }
+}
+driver.mSurface.makeLabelField(0, 6, 10, 1)
+
+var page = driver.mMapping.makePage('Selected track')
+var selectedTrack = page.mHostAccess.mTrackSelection.mMixerChannel
+
+var lastTitle = null
+var assigned = []          // Quick Control k has a parameter on this track
+var value = []             // last host value 0..1
+var resendAt = 0           // after a selection: send all values again once the plug-in has switched
+for (var k = 0; k < SLOTS; ++k) { assigned[k] = false; value[k] = -1 }
+
+function sendTitle(activeDevice, title) {
+    var msg = [0xF0, 0x7D, 0x4D, 0x53, 0x50]
+    var s = String(title || '')
+    for (var i = 0; i < s.length && i < 120; ++i) {
+        var c = s.charCodeAt(i)
+        msg.push(c >= 32 && c < 127 ? c : 0x3F)   // non-ASCII -> '?' (the plug-in sees the same)
+    }
+    msg.push(0xF7)
+    midiOutput.sendMidi(activeDevice, msg)
+}
+
+function sendValue(activeDevice, k) {
+    if (!assigned[k] || value[k] < 0) return
+    var v = Math.max(0, Math.min(16383, Math.round(value[k] * 16383)))
+    midiOutput.sendMidi(activeDevice, [0xF0, 0x7D, 0x4D, 0x53, 0x51, k, (v >> 7) & 0x7F, v & 0x7F, 0xF7])
+}
+
+function bindSlot(k) {
+    var qc = selectedTrack.mQuickControls.getByIndex(k)
+    page.makeValueBinding(controls[k].mSurfaceValue, qc)
+    controls[k].mSurfaceValue.mOnTitleChange = function (activeDevice, objectTitle, valueTitle) {
+        assigned[k] = String(valueTitle || '') !== ''
+        console.log('MidiShip QC' + (k + 1) + ': ' + objectTitle + ' / ' + valueTitle)
+    }
+    controls[k].mSurfaceValue.mOnProcessValueChange = function (activeDevice, v) {
+        value[k] = v
+        sendValue(activeDevice, k)
+    }
+}
+for (var k = 0; k < SLOTS; ++k) bindSlot(k)
+
+selectedTrack.mOnTitleChange = function (activeDevice, activeMapping, title) {
+    lastTitle = title
+    sendTitle(activeDevice, title)
+    resendAt = Date.now() + 400
+}
+
+page.mOnIdle = function (activeDevice) {
+    if (resendAt !== 0 && Date.now() >= resendAt) {
+        resendAt = 0
+        for (var k = 0; k < SLOTS; ++k) sendValue(activeDevice, k)
+    }
+}
+
+page.mOnActivate = function (activeDevice) {
+    if (lastTitle !== null) sendTitle(activeDevice, lastTitle)
+}

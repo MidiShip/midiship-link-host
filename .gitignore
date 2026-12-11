@@ -1,0 +1,10 @@
+build/
+release/
+dist/
+*.pkg
+*.dmg
+.DS_Store
+.vscode/
+.idea/
+*.xcuserstate
+xcuserdata/
