@@ -65,15 +65,7 @@ xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.0.pkg
 Insert **MidiShip Link Host** (VST3 or AU) on a track; track selection is followed automatically.
 
 ## Building from source
-Requirements: Xcode, CMake (`brew install cmake`). JUCE 9.0.7 is downloaded automatically by CMake.
-
-```bash
-./build.sh            # builds AU + VST3, installs to ~/Library/Audio/Plug-Ins, runs auval
-./release.sh          # universal release build, .pkg and .zip in release/
-```
-
-Tests: `cmake --build build --target LinkHostTest --config Release` then
-`build/LinkHostTest_artefacts/Release/LinkHostTest` (`LINKHOST_JUMP=1` for the motor/echo tests).
+For developers: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Limitations
 * macOS only. The plug-in talks to MidiShip-M directly via CoreMIDI (Logic gives instruments no MIDI output).

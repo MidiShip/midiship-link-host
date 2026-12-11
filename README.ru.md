@@ -112,26 +112,7 @@ zip с бандлами (скопировать в `~/Library/Audio/Plug-Ins/Com
 2. Follow track работает сам: плагин спрашивает REAPER, выделен ли его трек.
 
 ## Сборка
-
-```
-./build.sh
-```
-
-Нужны Xcode и CMake (`brew install cmake`). JUCE 9.0.7 скачивается автоматически
-(`JUCE_DIR=/путь/к/JUCE ./build.sh` — взять готовую копию). Скрипт собирает AU + VST3 + помощник
-сканирования, кладёт помощник в `Contents/Resources` бандлов, делает ad-hoc подпись, ставит в
-`~/Library/Audio/Plug-Ins/` и запускает `auval -v aumu Mshh Mshp`.
-
-Автотест без DAW (Apple DLSMusicDevice внутри; можно `LINKHOST_LOAD=Zebra3` — любой VST3-инструмент по имени):
-
-```
-cmake --build build --config Release --target LinkHostTest
-build/LinkHostTest_artefacts/Release/LinkHostTest
-```
-
-Для разработчиков: `touch /tmp/midiship-link-host-debug` включает отладочный лог `/tmp/midiship-link-host.log`
-(все цели мотора с источником: A автоматизация/GUI, F синт, I старт/пресет, D доводка, R повтор). Тест прыжка
-по таймлайну: `LINKHOST_JUMP=1 build/LinkHostTest_artefacts/Release/LinkHostTest`. Обычному пользователю это не нужно.
+Для разработчиков: см. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — сборка из исходников, тесты, отладочный лог.
 
 ## Ограничения и риски
 
