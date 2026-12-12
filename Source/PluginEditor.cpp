@@ -8,11 +8,13 @@ LinkHostEditor::LinkHostEditor (LinkHostProcessor& p)
     getLookAndFeel().setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff232326));
     addAndMakeVisible (device);
     setSize (kDeviceW, kDeviceH);
+    proc.editorOpened();
 }
 
 LinkHostEditor::~LinkHostEditor()
 {
     proc.cancelParamLearn();
+    proc.editorClosed();
 }
 
 void LinkHostEditor::paint (juce::Graphics& g)

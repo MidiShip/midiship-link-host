@@ -1,6 +1,10 @@
 # MidiShip Link Host — changelog
 
-## 1.0.1 (beta)
+## 1.0.2
+* Opening the Link Host window in the DAW also opens the loaded instrument's window (at its last position);
+  closing Link Host closes it. Settings → *Open instrument window with plug-in* (on by default).
+
+## 1.0.1
 * Runs on older Macs: macOS 10.13 or later on Intel (Apple silicon: macOS 11 or later).
 * Device communication uses classic CoreMIDI (MIDI 1.0), the same on every macOS version.
 * English user interface.

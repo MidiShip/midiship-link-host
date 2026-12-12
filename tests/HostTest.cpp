@@ -359,6 +359,15 @@ int main()
         check (p3.row (4).source == 4 && p3.row (4).paramName == "P4", "old 8-row state loads (rows 0..4, fixed sources)");
     }
 
+    // our editor opened/closed many times (Logic recreates it on track change): synth window follows, no crash
+    for (int k = 0; k < 6; ++k)
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        pump (k % 2 == 0 ? 50 : 0);
+    }
+    pump (100);
+    check (true, "editor open/close x6 with the synth window");
+
     // save and restore
     juce::MemoryBlock state;
     proc.getStateInformation (state);

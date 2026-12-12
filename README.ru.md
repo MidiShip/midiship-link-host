@@ -39,6 +39,8 @@ Logic/Mackie, REAPER, Cubase MIDI Remote), запись назначений в 
 **Правый клик по пустому месту / экрану:**
 * «Load instrument» / «Replace instrument» — меню по производителям + «Rescan VST3», «Clear VST3 blacklist»; окно синта открывается сразу после загрузки;
 * «Show instrument window», «Unload instrument»;
+* окно синта открывается вместе с окном Link Host (на прежнем месте) и закрывается вместе с ним —
+  «Settings» → «Open instrument window with plug-in», по умолчанию включено;
 * «Preset: N» — выбор пресета 1–10 (пресеты, как и раньше, сохраняются в проекте сами);
 * «Screen labels» — имя параметра синта / номер CC;
 * «Settings» — MIDI-порт, Learn CC, Edit CC, сервисное меню, 14-bit CC, Send All CC, CC непривязанных фейдеров в
@@ -73,7 +75,7 @@ Logic/Mackie, REAPER, Cubase MIDI Remote), запись назначений в 
 * Если синт не сообщает об изменении (некоторые VST3, смена пресета синта), значения сверяются опросом раз в 200 мс.
 
 ## Установка
-Со страницы Releases на GitHub: **MidiShip-Link-Host-1.0.1.pkg** (AU и/или VST3 в /Library/Audio/Plug-Ins) или
+Со страницы Releases на GitHub: **MidiShip-Link-Host-1.0.2.pkg** (AU и/или VST3 в /Library/Audio/Plug-Ins) или
 zip с бандлами (скопировать в `~/Library/Audio/Plug-Ins/Components` и `.../VST3`). macOS 10.13+ (Intel) или macOS 11+ (Apple silicon).
 Сборка подписана ad-hoc и не нотаризована: при первом открытии .pkg — правый клик → «Открыть»
 (или Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть»).

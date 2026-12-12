@@ -778,6 +778,8 @@ juce::PopupMenu DeviceView::settingsMenu()
     m.addItem (juce::String ("Encoder click sends all CC (Send All CC)"), true, proc.sendAllCC.load(), [this] { proc.sendAllCC = ! proc.sendAllCC.load(); });
     m.addItem (juce::String ("Show MIDI channel (5 clicks)"), true, proc.extended.load(), [this] { proc.extended = ! proc.extended.load(); proc.ui.presetsChangedExternally(); });
     m.addItem (juce::String::fromUTF8 ("Unbound faders send CC to the synth"), true, proc.thruToInstrument.load(), [this] { proc.thruToInstrument = ! proc.thruToInstrument.load(); });
+    m.addItem (juce::String ("Open instrument window with plug-in"), true, proc.openSynthWithEditor.load(),
+               [this] { proc.openSynthWithEditor = ! proc.openSynthWithEditor.load(); });
     m.addItem (juce::String ("Use host buffer time"), true, proc.useHostTime.load(), [this] { proc.useHostTime = ! proc.useHostTime.load(); });
 
     for (float ms : { -20.0f, -10.0f, -5.0f, -2.0f, 0.0f, 2.0f, 5.0f, 10.0f, 20.0f })

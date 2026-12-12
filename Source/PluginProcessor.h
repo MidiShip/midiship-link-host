@@ -102,6 +102,10 @@ public:
     bool isLoading() const                         { return loadingCount > 0; }
     void showSynthWindow();
     void closeSynthWindow();
+    // Our editor opened/closed (message thread): with openSynthWithEditor the synth window follows it.
+    void editorOpened();
+    void editorClosed();
+    std::atomic<bool> openSynthWithEditor { true };
     std::function<void()> onInstrumentChanged;     // for the editor (message thread)
     juce::SharedResourcePointer<PluginScanner> scanner;
 
@@ -221,6 +225,9 @@ private:
     std::unique_ptr<juce::AudioPluginInstance> inner;   // changed only on the message thread under innerLock
     juce::SpinLock innerLock;
     std::unique_ptr<SynthWindow> synthWindow;
+    int  editorsOpen = 0;                                // message thread
+    bool synthPosValid = false;                          // last synth window position (per instance, saved in state)
+    juce::Point<int> synthPos;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
     juce::CriticalSection stateLock;                     // synth change <-> getStateInformation
     juce::MidiBuffer chunkMidi;

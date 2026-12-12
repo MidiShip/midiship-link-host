@@ -21,6 +21,8 @@ public:
         toFront (true);
     }
     void closeButtonPressed() override { if (closed) juce::MessageManager::callAsync (closed); }
+    void moved() override { DocumentWindow::moved(); if (onMoved) onMoved (getPosition()); }
+    std::function<void (juce::Point<int>)> onMoved;
 
 private:
     std::function<void()> closed;
@@ -281,7 +283,8 @@ void LinkHostProcessor::loadInstrument (const juce::PluginDescription& desc, con
                 return;
             }
             installInner (std::move (inst), st.get());
-            if (showWindowWhenLoaded) showSynthWindow();   // loaded from the menu: open its window right away
+            // loaded from the menu, or our editor is open while the project loads: open its window right away
+            if (showWindowWhenLoaded || (editorsOpen > 0 && openSynthWithEditor.load())) showSynthWindow();
         });
 }
 
@@ -370,11 +373,36 @@ void LinkHostProcessor::showSynthWindow()
     auto flag = alive;
     synthWindow = std::make_unique<SynthWindow> (ed, inner->getName() + (trackName.isNotEmpty() ? " — " + trackName : juce::String()),
                                                  [this, flag] { if (*flag) closeSynthWindow(); });
+    synthWindow->onMoved = [this] (juce::Point<int> p) { synthPos = p; synthPosValid = true; };
+    if (synthPosValid)   // same place as last time, if that is still on a screen
+        if (juce::Desktop::getInstance().getDisplays().getDisplayForPoint (synthPos + juce::Point<int> (40, 20)) != nullptr)
+            synthWindow->setTopLeftPosition (synthPos);
+}
+
+void LinkHostProcessor::editorOpened()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    ++editorsOpen;
+    if (openSynthWithEditor.load() && inner != nullptr)
+    {
+        auto flag = alive;   // after the host has shown our editor, so the synth window ends up on top
+        juce::MessageManager::callAsync ([this, flag] { if (*flag && editorsOpen > 0 && inner != nullptr) showSynthWindow(); });
+    }
+}
+
+void LinkHostProcessor::editorClosed()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    editorsOpen = juce::jmax (0, editorsOpen - 1);
+    if (editorsOpen == 0 && openSynthWithEditor.load())
+        closeSynthWindow();
 }
 
 void LinkHostProcessor::closeSynthWindow()
 {
     if (synthWindow == nullptr) return;
+    synthPos = synthWindow->getPosition();
+    synthPosValid = true;
     synthWindow->clearContentComponent();   // deletes the synth editor before the synth
     synthWindow.reset();
 }
@@ -1431,6 +1459,8 @@ void LinkHostProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setAttribute ("followSurface", followSurface.load());
     root.setAttribute ("surfaceAlias", surfaceAlias);
     root.setAttribute ("showNames", showParamNames.load());
+    root.setAttribute ("synthWithEditor", openSynthWithEditor.load());
+    if (synthPosValid) { root.setAttribute ("synthX", synthPos.x); root.setAttribute ("synthY", synthPos.y); }
 
     for (int i = 0; i < kNumPresets; ++i)
     {
@@ -1491,6 +1521,9 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
         followSurface = r.getBoolAttribute ("followSurface", true);
         surfaceAlias = r.getStringAttribute ("surfaceAlias");
         showParamNames = r.getBoolAttribute ("showNames", true);
+        openSynthWithEditor = r.getBoolAttribute ("synthWithEditor", true);
+        synthPosValid = r.hasAttribute ("synthX") && r.hasAttribute ("synthY");
+        if (synthPosValid) synthPos = { r.getIntAttribute ("synthX"), r.getIntAttribute ("synthY") };
         port->setAlias (surfaceAlias, this);
 
         for (auto* e : r.getChildWithTagNameIterator ("Preset"))

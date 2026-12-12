@@ -20,8 +20,11 @@ and binds its parameters **directly** to the four motorized faders and the encod
     window), *Unbind*, *Learn CC*, *CC number*;
   * elsewhere: *Load instrument* / *Replace instrument* (by manufacturer; the instrument window opens as soon as
     it has loaded), *Show instrument window*, *Unload instrument*, *Preset 1–10*, *Screen labels*
-    (synth parameter name or CC number), *Settings* (MIDI port, Learn CC, Edit CC, Send All CC, send offset,
+    (synth parameter name or CC number), *Settings* (MIDI port, Learn CC, Edit CC, Send All CC,
+    *Open instrument window with plug-in*, send offset,
     release timeout, resend, follow selected track, Wi-Fi address).
+* Opening the Link Host window in the DAW also opens the loaded instrument's window, at its last position;
+  closing Link Host closes it (Settings → *Open instrument window with plug-in*, on by default).
 * The OLED shows the preset, the loaded synth's name and, under each fader, the bound parameter name or CC number.
   A control waiting for Learn blinks.
 * 10 presets, each with its own bindings; encoder click switches presets and the motors jump to the new values.
@@ -36,7 +39,7 @@ and binds its parameters **directly** to the four motorized faders and the encod
 
 ## Installation
 Download from the [Releases](../../releases) page:
-* **`MidiShip-Link-Host-1.0.1.pkg`** — installs the AU and/or VST3 into `/Library/Audio/Plug-Ins`.
+* **`MidiShip-Link-Host-1.0.2.pkg`** — installs the AU and/or VST3 into `/Library/Audio/Plug-Ins`.
 * or the **zip** — copy `MidiShip Link Host.component` to `~/Library/Audio/Plug-Ins/Components` and
   `MidiShip Link Host.vst3` to `~/Library/Audio/Plug-Ins/VST3`.
 
@@ -44,7 +47,7 @@ The release is ad-hoc signed and **not notarized**: open the .pkg with **right-c
 (or System Settings → Privacy & Security → *Open Anyway*), or remove the quarantine flag:
 
 ```bash
-xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.1.pkg
+xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.2.pkg
 ```
 
 ## DAW setup

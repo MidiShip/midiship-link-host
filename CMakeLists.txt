@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS (Apple silicon slice is always 11.0+)")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary")
 
-project(MIDISHIP_LINK_HOST VERSION 1.0.1 LANGUAGES C CXX OBJCXX)
+project(MIDISHIP_LINK_HOST VERSION 1.0.2 LANGUAGES C CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 17)
 # Any API newer than the deployment target must be guarded: make it an error, not a warning.
