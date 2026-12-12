@@ -142,7 +142,6 @@ public:
     std::shared_ptr<std::atomic<int>> httpState = std::make_shared<std::atomic<int>> (0);
 
     std::atomic<bool>  cc14 { false };
-    std::atomic<bool>  ump32 { false };         // мотору: MIDI 2.0 UMP CC (32 бита) вместо MIDI 1.0
     std::atomic<bool>  sendAllCC { false };
     std::atomic<bool>  extended { false };
 
@@ -345,7 +344,7 @@ private:
     LogSlot motorLog[kLogSize];
     std::atomic<uint32_t> motorLogWrite { 0 };
     uint32_t motorLogRead = 0;
-    void sendToMotor (int slot, int ch0, int cc, int v14, float norm, bool hiRes, bool u32, uint64_t when, char why) noexcept;
+    void sendToMotor (int slot, int ch0, int cc, int v14, float norm, bool hiRes, uint64_t when, char why) noexcept;
     std::atomic<bool> valueFromSynth[kNumRows] {};
     std::atomic<float> synthEcho[kNumRows] {};            // как синт сохранил наше последнее значение (-1 = ещё нет)
     static constexpr float kQuantTol = 0.02f;            // до 2,5 шага 7-bit: округление синтом, не движение ручки

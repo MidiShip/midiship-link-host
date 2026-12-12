@@ -8,11 +8,11 @@ synth and binds its parameters directly to the four motorized faders and the enc
 - Two-way: faders move the synth and write host automation (Fader 1–4, Encoder); synth knobs, synth automation
   and presets move the motors.
 - Controller-style window; everything on right-click. Synth name and parameter names on the OLED.
-- 10 presets with their own bindings, 14-bit CC / MIDI 2.0 UMP, touch notes for Touch/Latch automation.
+- 10 presets with their own bindings, 14-bit CC, touch notes for Touch/Latch automation.
 - Follow selected track: Logic (Mackie surface), Cubase (MIDI Remote script), REAPER.
 - Out-of-process VST3 scanning: a crashing plug-in cannot take the DAW down.
 
-**Requirements:** macOS 11+, Apple silicon or Intel; MidiShip-M controller (firmware 1.6 recommended).
+**Requirements:** macOS 10.13+ (Intel) or 11+ (Apple silicon); MidiShip-M controller (firmware 1.6 recommended).
 
 **Assets**
 - `MidiShip-Link-Host-1.0.0.pkg` — installer (AU and/or VST3).

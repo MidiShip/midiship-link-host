@@ -30,9 +30,8 @@ public:
     // Реалтайм-безопасно: без аллокаций и блокировок. hostTime — mach_absolute_time-единицы, 0 = сейчас.
     void sendShort (uint8_t status, uint8_t data1, uint8_t data2, uint64_t hostTime);
     void sendCC14 (int channel0, int cc, int value14, bool hiRes, uint64_t hostTime);
-    void sendCC32 (int channel0, int cc, uint32_t value32, uint64_t hostTime);   // MIDI 2.0 UMP CC
 
-    // SysEx (payload without F0 / F7), sent as UMP type 3 packets. Not for the audio thread.
+    // SysEx (payload without F0 / F7), sent as one MIDI 1.0 packet. Not for the audio thread.
     void sendSysEx (const uint8_t* payload, size_t size);
 
     void addListener (Listener*);

@@ -12,6 +12,125 @@
 #define MS_SURFACE_ID   0x4D534853
 #include <unistd.h>
 
+// Classic CoreMIDI (MIDI 1.0 byte API) — works on macOS 10.13+. Some calls are deprecated on macOS 11+,
+// but still supported; the warning is silenced for this file.
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+namespace midi1
+{
+    // MIDI 1.0 bytes -> words in the internal format (UMP MIDI 1.0: type 2 channel voice, type 3 SysEx7),
+    // so the existing parsers stay unchanged. One parser per input stream (keeps running status / SysEx).
+    struct BytesToWords
+    {
+        uint8_t status = 0, data[2] {}; int have = 0;
+        bool inSx = false; std::vector<uint8_t> sx;
+
+        static int dataLen (uint8_t st) { const int h = st & 0xF0; return (h == 0xC0 || h == 0xD0) ? 1 : 2; }
+
+        template <typename Emit> void sysexOut (Emit&& emit)
+        {
+            std::vector<uint32_t> w;
+            const size_t size = sx.size();
+            if (size == 0) { w.push_back (0x30000000u); w.push_back (0); }
+            for (size_t pos = 0; pos < size; pos += 6)
+            {
+                const size_t n = std::min ((size_t) 6, size - pos);
+                const uint32_t st = size <= 6 ? 0 : (pos == 0 ? 1 : (pos + n >= size ? 3 : 2));
+                uint8_t b[6] {};
+                for (size_t k = 0; k < n; ++k) b[k] = sx[pos + k] & 0x7F;
+                w.push_back ((0x3u << 28) | (st << 20) | ((uint32_t) n << 16) | ((uint32_t) b[0] << 8) | b[1]);
+                w.push_back (((uint32_t) b[2] << 24) | ((uint32_t) b[3] << 16) | ((uint32_t) b[4] << 8) | b[5]);
+            }
+            emit (w.data(), (uint32_t) w.size());
+            sx.clear();
+        }
+
+        template <typename Emit> void feed (const uint8_t* b, size_t n, Emit&& emit)
+        {
+            for (size_t i = 0; i < n; ++i)
+            {
+                const uint8_t c = b[i];
+                if (c >= 0xF8) continue;                                  // realtime: ignore
+                if (c == 0xF0) { inSx = true; sx.clear(); continue; }
+                if (c == 0xF7) { if (inSx) { inSx = false; sysexOut (emit); } continue; }
+                if (c & 0x80)
+                {
+                    if (inSx) { inSx = false; sysexOut (emit); }
+                    status = c < 0xF0 ? c : 0; have = 0;                  // system common: drop
+                    continue;
+                }
+                if (inSx) { if (sx.size() < 1024) sx.push_back (c); continue; }
+                if (status == 0) continue;
+                data[have++] = c;
+                if (have == dataLen (status))
+                {
+                    const uint32_t w = (0x2u << 28) | ((uint32_t) status << 16) | ((uint32_t) data[0] << 8) | (have == 2 ? data[1] : 0);
+                    emit (&w, 1u);
+                    have = 0;                                             // running status stays
+                }
+            }
+        }
+
+        template <typename Emit> void feed (const MIDIPacketList* list, Emit&& emit)
+        {
+            const MIDIPacket* p = &list->packet[0];
+            for (UInt32 i = 0; i < list->numPackets; ++i)
+            {
+                feed (p->data, p->length, emit);
+                p = MIDIPacketNext (p);
+            }
+        }
+    };
+
+    // Internal words (types 2 and 3) -> MIDI 1.0 bytes.
+    static size_t wordsToBytes (const uint32_t* w, size_t n, uint8_t* out, size_t cap)
+    {
+        static constexpr uint8_t sizes[16] = { 1,1,1,2,2,4,1,1,2,2,2,3,3,4,4,4 };
+        size_t o = 0;
+        for (size_t i = 0; i < n; i += sizes[w[i] >> 28])
+        {
+            const uint32_t t = w[i] >> 28;
+            if (t == 0x2)
+            {
+                const auto st = (uint8_t) ((w[i] >> 16) & 0xFF);
+                const int len = 1 + BytesToWords::dataLen (st);
+                if (o + (size_t) len > cap) break;
+                out[o++] = st; out[o++] = (uint8_t) ((w[i] >> 8) & 0x7F);
+                if (len == 3) out[o++] = (uint8_t) (w[i] & 0x7F);
+            }
+            else if (t == 0x3 && i + 1 < n)
+            {
+                const uint32_t st = (w[i] >> 20) & 0xF, c = std::min (6u, (w[i] >> 16) & 0xF);
+                const uint8_t b[6] = { (uint8_t) ((w[i] >> 8) & 0x7F), (uint8_t) (w[i] & 0x7F),
+                                       (uint8_t) ((w[i + 1] >> 24) & 0x7F), (uint8_t) ((w[i + 1] >> 16) & 0x7F),
+                                       (uint8_t) ((w[i + 1] >> 8) & 0x7F), (uint8_t) (w[i + 1] & 0x7F) };
+                if (o + c + 2 > cap) break;
+                if (st == 0 || st == 1) out[o++] = 0xF0;
+                for (uint32_t k = 0; k < c; ++k) out[o++] = b[k];
+                if (st == 0 || st == 3) out[o++] = 0xF7;
+            }
+        }
+        return o;
+    }
+
+    // Builds one MIDIPacketList (one packet, one time stamp) from internal words.
+    struct PacketBuf
+    {
+        alignas (8) Byte buf[2048];
+        MIDIPacketList* list() { return reinterpret_cast<MIDIPacketList*> (buf); }
+        bool fill (const uint32_t* w, size_t n, MIDITimeStamp t)
+        {
+            uint8_t bytes[1536];
+            const size_t len = wordsToBytes (w, n, bytes, sizeof (bytes));
+            if (len == 0) return false;
+            auto* pkt = MIDIPacketListInit (list());
+            return MIDIPacketListAdd (list(), sizeof (buf), pkt, t, len, bytes) != nullptr;
+        }
+    };
+
+    static BytesToWords deviceIn, selectIn, surfaceIn;   // one MidiShipPort per process (SharedResourcePointer)
+}
+
 static const char* const kClaimNotification = "com.midiship.link.owner";
 
 namespace
@@ -104,14 +223,9 @@ MidiShipPort::MidiShipPort()
     outPort = op;
 
     MIDIPortRef ip = 0;
-    err = MIDIInputPortCreateWithProtocol (c, CFSTR ("MidiShip Link Host In"), kMIDIProtocol_1_0, &ip,
-        ^(const MIDIEventList* list, void*) {
-            const MIDIEventPacket* p = &list->packet[0];
-            for (UInt32 i = 0; i < list->numPackets; ++i)
-            {
-                handlePacketWords (p->words, p->wordCount);
-                p = MIDIEventPacketNext (p);
-            }
+    err = MIDIInputPortCreateWithBlock (c, CFSTR ("MidiShip Link Host In"), &ip,
+        ^(const MIDIPacketList* list, void*) {
+            midi1::deviceIn.feed (list, [this] (const uint32_t* w, uint32_t n) { handlePacketWords (w, n); });
         });
     inPort = ip;
     if (err != noErr && setupError == 0) setupError = (int) err;
@@ -119,14 +233,9 @@ MidiShipPort::MidiShipPort()
     // IAC bus "MidiShip Select": the Cubase MIDI Remote script sends the selected track's name there
     // (F0 7D 4D 53 50 <name> F7). The bus exists before Cubase starts, unlike our own virtual ports.
     MIDIPortRef sp = 0;
-    if (MIDIInputPortCreateWithProtocol (c, CFSTR ("MidiShip Link Host Select In"), kMIDIProtocol_1_0, &sp,
-            ^(const MIDIEventList* list, void*) {
-                const MIDIEventPacket* p = &list->packet[0];
-                for (UInt32 i = 0; i < list->numPackets; ++i)
-                {
-                    handleSelectWords (p->words, p->wordCount);
-                    p = MIDIEventPacketNext (p);
-                }
+    if (MIDIInputPortCreateWithBlock (c, CFSTR ("MidiShip Link Host Select In"), &sp,
+            ^(const MIDIPacketList* list, void*) {
+                midi1::selectIn.feed (list, [this] (const uint32_t* w, uint32_t n) { handleSelectWords (w, n); });
             }) == noErr)
         selectPort = sp;
 
@@ -195,12 +304,9 @@ void MidiShipPort::sendShort (uint8_t status, uint8_t d1, uint8_t d2, uint64_t h
 
     uint32_t word = (0x2u << 28) | ((uint32_t) status << 16) | ((uint32_t) (d1 & 0x7F) << 8) | (d2 & 0x7F);
 
-    alignas (8) Byte buffer[128];
-    auto* list = reinterpret_cast<MIDIEventList*> (buffer);
-    auto* pkt = MIDIEventListInit (list, kMIDIProtocol_1_0);
-    pkt = MIDIEventListAdd (list, sizeof (buffer), pkt, (MIDITimeStamp) hostTime, 1, &word);
-    if (pkt != nullptr)
-        MIDISendEventList ((MIDIPortRef) outPort, dest, list);
+    midi1::PacketBuf pb;
+    if (pb.fill (&word, 1, (MIDITimeStamp) hostTime))
+        MIDISend ((MIDIPortRef) outPort, dest, pb.list());
 }
 
 void MidiShipPort::sendCC14 (int channel0, int cc, int value14, bool hiRes, uint64_t hostTime)
@@ -219,30 +325,9 @@ void MidiShipPort::sendCC14 (int channel0, int cc, int value14, bool hiRes, uint
         words[n++] = (0x2u << 28) | ((uint32_t) status << 16) | ((uint32_t) ((cc + 32) & 0x7F) << 8) | (uint32_t) (value14 & 0x7F);
 
     // MSB и LSB — в одном пакете с одной меткой времени, чтобы прошивка не видела промежуточный шаг.
-    alignas (8) Byte buffer[128];
-    auto* list = reinterpret_cast<MIDIEventList*> (buffer);
-    auto* pkt = MIDIEventListInit (list, kMIDIProtocol_1_0);
-    pkt = MIDIEventListAdd (list, sizeof (buffer), pkt, (MIDITimeStamp) hostTime, n, words);
-    if (pkt != nullptr)
-        MIDISendEventList ((MIDIPortRef) outPort, dest, list);
-}
-
-// MIDI 2.0 Control Change (UMP type 4, 32-bit value). Если порт прибора MIDI 1.0, CoreMIDI сам переводит
-// в MIDI 1.0 CC (7 бит). Реалтайм-безопасно.
-void MidiShipPort::sendCC32 (int channel0, int cc, uint32_t value32, uint64_t hostTime)
-{
-    const auto dest = (MIDIEndpointRef) destination.load (std::memory_order_acquire);
-    if (dest == 0 || outPort == 0)
-        return;
-    uint32_t words[2];
-    words[0] = (0x4u << 28) | ((uint32_t) (0xB0 | (channel0 & 0x0F)) << 16) | ((uint32_t) (cc & 0x7F) << 8);
-    words[1] = value32;
-    alignas (8) Byte buffer[128];
-    auto* list = reinterpret_cast<MIDIEventList*> (buffer);
-    auto* pkt = MIDIEventListInit (list, kMIDIProtocol_2_0);
-    pkt = MIDIEventListAdd (list, sizeof (buffer), pkt, (MIDITimeStamp) hostTime, 2, words);
-    if (pkt != nullptr)
-        MIDISendEventList ((MIDIPortRef) outPort, dest, list);
+    midi1::PacketBuf pb;
+    if (pb.fill (words, n, (MIDITimeStamp) hostTime))
+        MIDISend ((MIDIPortRef) outPort, dest, pb.list());
 }
 
 void MidiShipPort::sendSysEx (const uint8_t* payload, size_t size)
@@ -262,12 +347,9 @@ void MidiShipPort::sendSysEx (const uint8_t* payload, size_t size)
         words.push_back (((uint32_t) b[2] << 24) | ((uint32_t) b[3] << 16) | ((uint32_t) b[4] << 8) | b[5]);
     }
 
-    alignas (8) Byte buffer[4096];
-    auto* list = reinterpret_cast<MIDIEventList*> (buffer);
-    auto* pkt = MIDIEventListInit (list, kMIDIProtocol_1_0);
-    pkt = MIDIEventListAdd (list, sizeof (buffer), pkt, 0, (ByteCount) words.size(), words.data());
-    if (pkt != nullptr)
-        MIDISendEventList ((MIDIPortRef) outPort, dest, list);
+    midi1::PacketBuf pb;
+    if (pb.fill (words.data(), words.size(), 0))
+        MIDISend ((MIDIPortRef) outPort, dest, pb.list());
 }
 
 //==============================================================================
@@ -294,20 +376,15 @@ void MidiShipPort::enableSurface()
         }
     }
     MIDIEndpointRef src = 0, dst = 0;
-    if (MIDISourceCreateWithProtocol ((MIDIClientRef) client, MS_SURFACE_NAME, kMIDIProtocol_1_0, &src) == noErr)
+    if (MIDISourceCreate ((MIDIClientRef) client, MS_SURFACE_NAME, &src) == noErr)
     {
         MIDIObjectSetIntegerProperty (src, kMIDIPropertyUniqueID, MS_SURFACE_ID);   // stable: Logic remembers the setup
         surfaceSrc = src;
     }
     auto weak = selfRef;
-    if (MIDIDestinationCreateWithProtocol ((MIDIClientRef) client, MS_SURFACE_NAME, kMIDIProtocol_1_0, &dst,
-            ^(const MIDIEventList* list, void*) {
-                const MIDIEventPacket* p = &list->packet[0];
-                for (UInt32 i = 0; i < list->numPackets; ++i)
-                {
-                    handleSurfaceWords (p->words, p->wordCount);
-                    p = MIDIEventPacketNext (p);
-                }
+    if (MIDIDestinationCreateWithBlock ((MIDIClientRef) client, MS_SURFACE_NAME, &dst,
+            ^(const MIDIPacketList* list, void*) {
+                midi1::surfaceIn.feed (list, [this] (const uint32_t* w, uint32_t n) { handleSurfaceWords (w, n); });
             }) == noErr)
     {
         MIDIObjectSetIntegerProperty (dst, kMIDIPropertyUniqueID, MS_SURFACE_ID + 1);
@@ -426,12 +503,9 @@ void MidiShipPort::surfaceSend (std::initializer_list<uint8_t> payload)
         words.push_back ((0x3u << 28) | (st << 20) | ((uint32_t) n << 16) | ((uint32_t) b[0] << 8) | b[1]);
         words.push_back (((uint32_t) b[2] << 24) | ((uint32_t) b[3] << 16) | ((uint32_t) b[4] << 8) | b[5]);
     }
-    alignas (8) Byte buffer[512];
-    auto* list = reinterpret_cast<MIDIEventList*> (buffer);
-    auto* pkt = MIDIEventListInit (list, kMIDIProtocol_1_0);
-    pkt = MIDIEventListAdd (list, sizeof (buffer), pkt, 0, (ByteCount) words.size(), words.data());
-    if (pkt != nullptr)
-        MIDIReceivedEventList ((MIDIEndpointRef) surfaceSrc, list);
+    midi1::PacketBuf pb;
+    if (pb.fill (words.data(), words.size(), 0))
+        MIDIReceived ((MIDIEndpointRef) surfaceSrc, pb.list());
 }
 
 juce::String MidiShipPort::getSelectedStripName() const

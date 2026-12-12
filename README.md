@@ -19,7 +19,7 @@ and binds its parameters **directly** to the four motorized faders and the encod
   * on a fader / the encoder: *Bind synth parameter…* (searchable list), *Learn* (move a knob in the synth
     window), *Unbind*, *Learn CC*, *CC number*;
   * elsewhere: *Load / Replace instrument* (by manufacturer), *Show synth window*, *Unload*, *Preset 1–10*,
-    *Screen labels* (synth parameter name or CC number), *Settings* (MIDI port, 14-bit CC, MIDI 2.0 UMP,
+    *Screen labels* (synth parameter name or CC number), *Settings* (MIDI port, 14-bit CC,
     send offset, release timeout, resend, follow selected track, Wi-Fi address).
 * The OLED shows the preset, the loaded synth's name and, under each fader, the bound parameter name or CC number.
   A control waiting for Learn blinks.
@@ -29,7 +29,7 @@ and binds its parameters **directly** to the four motorized faders and the encod
 * Follow selected track: Logic Pro (own virtual Mackie Control surface), Cubase (MIDI Remote script), REAPER.
 
 ## Requirements
-* macOS 11 or later, Apple silicon or Intel.
+* macOS 10.13 or later on Intel Macs, macOS 11 or later on Apple silicon.
 * A MidiShip-M controller (USB MIDI). Firmware 1.6 recommended (1.5.5+ works).
 * A DAW that hosts AU or VST3 instruments: Logic Pro, Cubase/Nuendo, REAPER, Ableton Live, …
 
@@ -55,6 +55,8 @@ xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.0.pkg
    **MidiShip Link Host Surface** (Control Surfaces → Setup). Keep only one.
 
 ### Cubase / Nuendo
+The MIDI Remote script (follow selected track) needs Cubase 12 or later.
+
 1. Instrument track → **MidiShip Link Host** (VST3). Run *Scan VST3 instruments…* once from the load menu.
 2. Follow selected track (optional):
    1. Audio MIDI Setup → MIDI window → **IAC Driver** → *Device is online*, add a bus named **MidiShip Host Select**.

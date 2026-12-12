@@ -625,11 +625,10 @@ void LinkHostProcessor::syncFromSynth()
 }
 
 //==============================================================================
-void LinkHostProcessor::sendToMotor (int slot, int ch0, int cc, int v14, float norm, bool hiRes, bool u32, uint64_t when, char why) noexcept
+void LinkHostProcessor::sendToMotor (int slot, int ch0, int cc, int v14, float norm, bool hiRes, uint64_t when, char why) noexcept
 {
     if (isolatedForTest.load()) {}
-    else if (u32) port->sendCC32 (ch0, cc, (uint32_t) ((double) norm * 4294967295.0), when);
-    else          port->sendCC14 (ch0, cc, v14, hiRes, when);
+    else port->sendCC14 (ch0, cc, v14, hiRes, when);
     const auto n = motorLogWrite.fetch_add (1);
     auto& l = motorLog[n % kLogSize];
     l.e = { juce::Time::getMillisecondCounterHiRes(), slot, v14, why };
@@ -1012,7 +1011,6 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
     const int refresh = refreshMs.load();
     const bool thru = thruToInstrument.load();
     const bool editing = ui.mode == ShipUi::Mode::edit;
-    const bool u32 = ump32.load();
 
     bool encAutoSent = false;   // энкодер ушёл прибору не от руки — вернуть экран прибора на фейдеры
     for (int i = 0; i < kNumSlots; ++i)
@@ -1031,14 +1029,14 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         if (lastSent14[i] < 0) motorSent14[i] = -1;   // новый пресет = новые параметры: моторы встают по ним
 
         const bool initial = lastSent14[i] < 0;
-        const bool changed = initial || (hi || dhi || u32 ? v14 != lastSent14[i] : (v14 >> 7) != (lastSent14[i] >> 7));
+        const bool changed = initial || (hi || dhi ? v14 != lastSent14[i] : (v14 >> 7) != (lastSent14[i] >> 7));
         const bool touched = slotTouched[i].load();
         const bool fromHwRecently = nowMs - (double) rxTimeMs[i].load() < kHwQuietMs;
 
         if (changed || sendAll)
         {
             const int echo = echoValue14[i].load();
-            const bool isEcho = ! sendAll && echo >= 0 && std::abs (v14 - echo) <= (dhi || u32 ? 2 : 128);
+            const bool isEcho = ! sendAll && echo >= 0 && std::abs (v14 - echo) <= (dhi ? 2 : 128);
             if (! isEcho) echoValue14[i] = -1;
             const bool encInitial = ! fader && initial;
             const char why = sendAll ? 'S' : initial ? 'I' : (r >= 0 && valueFromSynth[r].exchange (false)) ? 'F' : 'A';
@@ -1054,7 +1052,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 encHeldWhilePlaying = true;
             else if (driving && ! touched && ! isEcho && ! fromHwRecently && ! encInitial)
             {
-                sendToMotor (i, dch0, dcc, v14, norm, dhi, u32, when, why);
+                sendToMotor (i, dch0, dcc, v14, norm, dhi, when, why);
                 if (! fader && ! uiGesture[i]) encAutoSent = true;
                 // «большой скачок» — только прыжок/автоматизация/старт, не поворот ручки синта (иначе быстрый поворот
                 // включал отложенную доводку и мотор ждал 400 мс)
@@ -1073,20 +1071,20 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         else if (! fader && encHeldWhilePlaying && ! playing)   // стоп: текущее значение энкодера — один раз
         {
             encHeldWhilePlaying = false;
-            if (driving && ! touched) { sendToMotor (i, dch0, dcc, v14, norm, dhi, u32, when, 'P'); motorSent14[i] = v14; encAutoSent = true; }
+            if (driving && ! touched) { sendToMotor (i, dch0, dcc, v14, norm, dhi, when, 'P'); motorSent14[i] = v14; encAutoSent = true; }
         }
         else if (motorPending[i] && nowMs - motorBigMs[i] >= kSettleMs)
         {
             motorPending[i] = false;
             if (driving && ! touched && ! fromHwRecently && std::abs (v14 - motorSent14[i]) > 16)
             {
-                sendToMotor (i, dch0, dcc, v14, norm, dhi, u32, when, 'D');
+                sendToMotor (i, dch0, dcc, v14, norm, dhi, when, 'D');
                 motorSent14[i] = v14;
             }
         }
         else if (driving && refresh > 0 && fader && ! touched && ! fromHwRecently && nowMs - lastSendMs[i] >= refresh)
         {
-            sendToMotor (i, dch0, dcc, v14, norm, dhi, u32, when, 'R');
+            sendToMotor (i, dch0, dcc, v14, norm, dhi, when, 'R');
             motorSent14[i] = v14;
             lastSendMs[i] = nowMs;
         }
@@ -1101,7 +1099,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
             {
                 const int fcc = deviceCcFor (f);
                 const bool fhi = hi14 && fcc + 32 <= 127;
-                sendToMotor (f, dch0, fcc, motorSent14[f], (float) motorSent14[f] / 16383.0f, fhi, u32, when, 'V');
+                sendToMotor (f, dch0, fcc, motorSent14[f], (float) motorSent14[f] / 16383.0f, fhi, when, 'V');
                 break;
             }
 
@@ -1390,7 +1388,6 @@ void LinkHostProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setAttribute ("thru", thruToInstrument.load());
     root.setAttribute ("useHostTime", useHostTime.load());
     root.setAttribute ("cc14", cc14.load());
-    root.setAttribute ("ump32", ump32.load());
     root.setAttribute ("sendAllCC", sendAllCC.load());
     root.setAttribute ("extended", extended.load());
     root.setAttribute ("preset", currentPreset);
@@ -1450,7 +1447,6 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
         thruToInstrument = r.getBoolAttribute ("thru", true);
         useHostTime      = r.getBoolAttribute ("useHostTime", true);
         cc14      = r.getBoolAttribute ("cc14", false);
-        ump32     = r.getBoolAttribute ("ump32", false);
         sendAllCC = r.getBoolAttribute ("sendAllCC", false);
         extended  = r.getBoolAttribute ("extended", false);
         currentPreset = juce::jlimit (0, kNumPresets - 1, r.getIntAttribute ("preset", 0));

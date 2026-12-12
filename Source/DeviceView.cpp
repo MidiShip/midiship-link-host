@@ -775,7 +775,6 @@ juce::PopupMenu DeviceView::settingsMenu()
     m.addSeparator();
 
     m.addItem ("14-bit CC", true, proc.cc14.load(), [this] { proc.cc14 = ! proc.cc14.load(); proc.applyPreset (true); });
-    m.addItem (u8 ("MIDI 2.0 UMP CC (32 бита) на MidiShip-M"), true, proc.ump32.load(), [this] { proc.ump32 = ! proc.ump32.load(); });
     m.addItem (u8 ("Клик энкодера шлёт все CC (Send All CC)"), true, proc.sendAllCC.load(), [this] { proc.sendAllCC = ! proc.sendAllCC.load(); });
     m.addItem (u8 ("Показывать MIDI-канал (5 кликов)"), true, proc.extended.load(), [this] { proc.extended = ! proc.extended.load(); proc.ui.presetsChangedExternally(); });
     m.addItem (u8 ("CC непривязанных фейдеров — в синт"), true, proc.thruToInstrument.load(), [this] { proc.thruToInstrument = ! proc.thruToInstrument.load(); });
