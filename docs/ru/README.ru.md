@@ -1,5 +1,7 @@
 # MidiShip Link Host
 
+English: [README.md](../../README.md) · Руководство (PDF): [русское](USER_GUIDE.ru.pdf), [английское](../USER_GUIDE.pdf)
+
 Плагин-**инструмент** (AU `aumu Mshh Mshp`, VST3 Instrument) — оболочка для синтезатора. Внутрь загружается
 любой AU- или VST3-инструмент, а его параметры привязываются к фейдерам и энкодеру MidiShip-M **напрямую**,
 без MIDI Learn в самом синте:

@@ -12,6 +12,7 @@ OUT = args[1] or os.path.join("docs", "USER_GUIDE.pdf")
 LANG = args[2] or "en"
 SUBTITLE = args[3] or "User guide"
 src = open(os.path.join(here, SRC), encoding="utf-8").read()
+src = re.sub(r'<img src="([^"]+)" alt="([^"]*)"[^>]*>', r"![\2](\1)", src)   # HTML <img> -> Markdown image
 
 def img_data(path):
     p = os.path.join(here, re.sub(r"^(\.\./)+", "", path))   # paths relative to the repository root

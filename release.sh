@@ -42,7 +42,7 @@ ditto "$ART/VST3/$NAME.vst3"    "$WORK/vst3/$NAME.vst3"
 for b in "$WORK/au/$NAME.component" "$WORK/vst3/$NAME.vst3"; do
     mkdir -p "$b/Contents/Resources"
     cp build/LinkHostScanner_artefacts/Release/LinkHostScanner "$b/Contents/Resources/"
-    cp LICENSE THIRD_PARTY_NOTICES.md docs/USER_GUIDE.pdf "$b/Contents/Resources/"     # licence notices travel with the binary
+    cp LICENSE THIRD_PARTY_NOTICES.md docs/USER_GUIDE.pdf docs/ru/USER_GUIDE.ru.pdf "$b/Contents/Resources/"     # licence notices travel with the binary
     cp -R licenses "$b/Contents/Resources/"
 done
 lipo -info build/LinkHostScanner_artefacts/Release/LinkHostScanner
@@ -136,7 +136,9 @@ mkdir -p "$ZIPDIR"
 ditto "$WORK/au/$NAME.component" "$ZIPDIR/$NAME.component"
 ditto "$WORK/vst3/$NAME.vst3"    "$ZIPDIR/$NAME.vst3"
 python3 make_pdf.py >/dev/null || true
+python3 make_pdf.py docs/ru/README.ru.md docs/ru/USER_GUIDE.ru.pdf ru "Руководство пользователя" >/dev/null || true
 cp README.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md docs/USER_GUIDE.pdf "$ZIPDIR/"
+cp docs/ru/README.ru.md docs/ru/USER_GUIDE.ru.pdf "$ZIPDIR/"   # Russian translation
 cp -R licenses "$ZIPDIR/"
 mkdir -p "$ZIPDIR/cubase"
 cp cubase/MidiShip_LinkHost.midiremote "$ZIPDIR/cubase/"

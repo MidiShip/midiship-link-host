@@ -10,7 +10,7 @@ and binds its parameters **directly** to the four motorized faders and the encod
   (Touch/Latch work through the controller's touch notes).
 * Synth knob, synth automation or synth preset → the motorized fader follows.
 
-User guide (PDF): [docs/USER_GUIDE.pdf](docs/USER_GUIDE.pdf) · Русская версия: [docs/ru/README.ru.md](docs/ru/README.ru.md)
+User guide: [English (PDF)](docs/USER_GUIDE.pdf) · [Русский (PDF)](docs/ru/USER_GUIDE.ru.pdf) · [Русская версия README](docs/ru/README.ru.md)
 
 ## Features
 * Load any AU instrument (listed instantly) or VST3 instrument (scanned once, each file in a separate helper
