@@ -14,10 +14,10 @@ namespace
     juce::uint32 nowMs() { return juce::Time::getMillisecondCounter(); }
     juce::String onOff (bool b) { return b ? "On " : "Off"; }
 
-    constexpr int kLabelX[4] = { 0, 33, 66, 98 };      // подписи-имена: 5 символов в столбце фейдера
+    constexpr int kLabelX[4] = { 0, 33, 66, 98 };      // name labels: 5 characters per fader column
     constexpr int kBlinkMs = 280;
 
-    // Только то, что есть в шрифте OLED (ASCII); остальное выкидываем
+    // Only what the OLED font has (ASCII); drop the rest
     juce::String oledAscii (const juce::String& s)
     {
         juce::String out;
@@ -26,7 +26,7 @@ namespace
         return out.trim();
     }
 
-    // Слово длиннее места: сначала без строчных гласных (кроме первой буквы), потом обрезка
+    // Word longer than the space: first drop lower-case vowels (except the first letter), then cut
     juce::String squeeze (juce::String w, int width)
     {
         if (w.length() <= width) return w;
@@ -36,7 +36,7 @@ namespace
         return t.substring (0, width);
     }
 
-    // Имя параметра в несколько строк по width символов: целые слова, длинные — сжатые
+    // Parameter name over several lines of width characters: whole words, long ones squeezed
     juce::StringArray wrapName (const juce::String& name, int width, int lines)
     {
         juce::StringArray words;
@@ -257,7 +257,7 @@ int ShipUi::blinkSlot() const
     return r >= 0 ? r : proc.learnSlot.load();
 }
 
-void ShipUi::drawSynthLine()   // строка 2: имя синта по центру
+void ShipUi::drawSynthLine()   // line 2: synth name, centred
 {
     auto s = shownSynthLine.substring (0, 21);
     scale = 1; inv = false;
@@ -282,7 +282,7 @@ void ShipUi::drawLabel (int slot, bool invert)
         auto lines = wrapName (shownLabel[slot], 5, 2);
         for (int l = 0; l < lines.size(); ++l)
         {
-            const int x = kLabelX[slot] + (5 - lines[l].length()) * 3;   // по центру столбца
+            const int x = kLabelX[slot] + (5 - lines[l].length()) * 3;   // centred in the column
             setCursor (x, 6 + l);
             print (lines[l]);
         }
@@ -316,7 +316,7 @@ void ShipUi::redraw()
     }
     else drawSynthLine();
 
-    // подпись элемента: имя параметра синта (если включено и привязан) или номер CC; ждущий Learn — мигает
+    // control label: synth parameter name (if enabled and bound) or CC number; a control waiting for Learn blinks
     const int blink = blinkSlot();
     auto labelHidden = [&] (int slot) { return slot == blink && ! blinkOn; };
     auto useName = [&] (int slot) { return mode == Mode::normal && (shownNames || slot == proc.learnRow.load())
@@ -590,9 +590,9 @@ void ShipUi::tick()
     for (int i = 0; i < kNumSlots; ++i)
     {
         const int v = proc.value7 (i);
-        if (v != shownV7[i]) { shownV7[i] = v; dirty = true; }   // значение обновляем тихо
-        // ccEnterFaderView / ccEnterEncoderView: вид выбирает только движение рукой (прибор / GUI),
-        // а не автоматизация, синт, прыжок по таймлайну или пресет — иначе экран метался на энкодер
+        if (v != shownV7[i]) { shownV7[i] = v; dirty = true; }   // the value updates quietly
+        // ccEnterFaderView / ccEnterEncoderView: only a hand move (device / GUI) picks the view,
+        // not automation, the synth, a timeline jump or a preset; otherwise the screen jumped to the encoder
         const auto ms = proc.userMoveSeq[i].load();
         if (ms == seenMoveSeq[i]) continue;
         seenMoveSeq[i] = ms;
@@ -607,7 +607,7 @@ void ShipUi::tick()
         if (t != shownHwTouch[i]) { shownHwTouch[i] = t; dirty = true; }
     }
 
-    // строка синта, подписи-имена, мигание ждущего Learn
+    // synth line, name labels, blinking Learn control
     {
         const auto line = synthLine();
         if (line != shownSynthLine) { shownSynthLine = line; dirty = true; }
@@ -623,7 +623,7 @@ void ShipUi::tick()
         {
             shownBlink = b;
             dirty = true;
-            if (b >= 0 && mode == Mode::normal) view = b == kEncSlot ? View::encoder : View::faders;   // показать ждущий элемент
+            if (b >= 0 && mode == Mode::normal) view = b == kEncSlot ? View::encoder : View::faders;   // show the control that waits
         }
         const bool on = b < 0 || (now / kBlinkMs) % 2 == 0;
         if (on != blinkOn) { blinkOn = on; dirty = true; }

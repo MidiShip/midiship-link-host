@@ -1,7 +1,7 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// MidiShip Link Host — редактор: только устройство MidiShip-M (как в Link). Всё управление — правой кнопкой
-// по устройству (DeviceView): инструмент, привязки фейдеров/энкодера, пресеты, подписи, настройки.
+// MidiShip Link Host — editor: only the MidiShip-M device. Everything is on right-click
+// on the device (DeviceView): instrument, fader/encoder bindings, presets, labels, settings.
 #pragma once
 
 #include "PluginProcessor.h"

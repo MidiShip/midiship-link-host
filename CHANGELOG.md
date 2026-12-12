@@ -1,19 +1,22 @@
-# MidiShip Link Host — изменения
+# MidiShip Link Host — changelog
 
-## 1.0.1 (бета)
-* Поддержка старых Mac: macOS 10.13 и новее на Intel (Apple silicon — macOS 11+).
-* Связь с прибором переписана на классический CoreMIDI (MIDI 1.0), одинаково на всех версиях macOS.
+## 1.0.1 (beta)
+* Runs on older Macs: macOS 10.13 or later on Intel (Apple silicon: macOS 11 or later).
+* Device communication uses classic CoreMIDI (MIDI 1.0), the same on every macOS version.
+* English user interface.
+* The instrument window opens automatically after *Load instrument* / *Replace instrument*.
+* Cubase: reliable follow of the selected track (exact track name, track colour for tracks with the same name).
 
-## 1.0.0 (11.12.2026)
-Первый выпуск.
-* Плагин-инструмент (AU `aumu Mshh Mshp`, VST3 Instrument): внутри загружается любой AU/VST3-синт.
-* 4 фейдера и энкодер MidiShip-M напрямую привязываются к параметрам синта (список с поиском или Learn),
-  автоматизация хоста Fader 1…4 / Encoder; ручка в окне синта двигает моторы плавно.
-* Окно — только прибор; всё управление по правой кнопке. На экране: имя синта под пресетом, подписи —
-  имя параметра синта или номер CC; элемент, ждущий Learn, мигает.
-* 10 пресетов со своими привязками, 14-bit CC, ноты касания, Touch/Latch,
-  следование за треком (Logic — своя Mackie-поверхность «MidiShip Link Host Surface», Cubase — скрипт MIDI Remote
-  `MidiShip_LinkHost.midiremote`, REAPER).
-* Сканирование VST3 в отдельном процессе (падающий плагин не роняет DAW, попадает в чёрный список).
-* Одна цель мотору на прыжок по таймлайну (защита от эха синта); экран не перескакивает на энкодер от автоматизации.
-* Рекомендуется прошивка MidiShip-M 1.6 (работает с 1.5.5 и новее).
+## 1.0.0 (2026-12-11)
+First release.
+* Instrument plug-in (AU `aumu Mshh Mshp`, VST3 Instrument) that hosts any AU/VST3 synth.
+* The 4 faders and the encoder of MidiShip-M bind directly to synth parameters (searchable list or Learn),
+  host automation Fader 1…4 / Encoder; a knob in the synth window moves the motors smoothly.
+* The window is the controller itself; everything is on right-click. The screen shows the synth name under the
+  preset and, under each control, the synth parameter name or CC number; a control waiting for Learn blinks.
+* 10 presets with their own bindings, 14-bit CC, touch notes, Touch/Latch, follow selected track
+  (Logic: own Mackie surface "MidiShip Link Host Surface"; Cubase: MIDI Remote script
+  `MidiShip_LinkHost.midiremote`; REAPER).
+* VST3 scanning in a separate process (a crashing plug-in does not take down the DAW and is blacklisted).
+* One motor target per timeline jump (synth echo protection); the screen does not jump to the encoder on automation.
+* MidiShip-M firmware 1.6 recommended (1.5.5 or later works).

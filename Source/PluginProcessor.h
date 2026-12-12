@@ -1,11 +1,11 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// MidiShip Link Host — плагин-инструмент (AU aumu / VST3 Instrument): оболочка для синтезатора.
-// Внутри загружается AU- или VST3-инструмент; 4 фейдера и энкодер MidiShip-M привязываются к параметрам синта
-// напрямую (без MIDI Learn в синте). Параметры хоста: Fader 1…4, Encoder.
-//   фейдер MidiShip-M  -> Fader N (автоматизация хоста, Touch/Latch по нотам касания) -> параметр синта
-//   параметр синта (ручка в его окне, его автоматизация, пресет) -> Value N -> CC на мотор MidiShip-M
-// Связь с прибором — напрямую через CoreMIDI (MidiShipPort), т.к. Logic не даёт инструменту MIDI-выход.
+// MidiShip Link Host — instrument plug-in (AU aumu / VST3 Instrument): a wrapper for a synthesizer.
+// It hosts an AU or VST3 instrument; the 4 faders and encoder of MidiShip-M bind to synth parameters
+// directly (no MIDI Learn in the synth). Host parameters: Fader 1…4, Encoder.
+//   MidiShip-M fader -> Fader N (host automation, Touch/Latch via touch notes) -> synth parameter
+//   synth parameter (knob in its window, its automation, preset) -> Value N -> CC to the MidiShip-M motor
+// The device is reached directly via CoreMIDI (MidiShipPort), because Logic gives instruments no MIDI output.
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -14,19 +14,19 @@
 #include "PluginScanner.h"
 
 static constexpr int kNumFaders  = 4;                 // FADER_COUNT
-static constexpr int kEncSlot    = kNumFaders;        // слот энкодера
+static constexpr int kEncSlot    = kNumFaders;        // encoder slot
 static constexpr int kNumSlots   = kNumFaders + 1;
 static constexpr int kNumPresets = 10;                // CC_PRESET_COUNT
-static constexpr int kNumRows    = kNumSlots;         // строка N = фейдер N / энкодер (Fader 1…4, Encoder)
+static constexpr int kNumRows    = kNumSlots;         // row N = fader N / encoder (Fader 1…4, Encoder)
 static constexpr int kDefaultFaderCC[kNumFaders] = { 1, 11, 21, 7 };   // defaultFaderParam
 
-// Строка маппинга: источник (фейдер/энкодер MidiShip-M или нет) -> параметр вложенного синта
+// Mapping row: source (MidiShip-M fader/encoder or none) -> hosted synth parameter
 struct MapRow
 {
-    int source = -1;              // 0..3 фейдер, 4 энкодер, -1 только GUI/автоматизация
+    int source = -1;              // 0..3 fader, 4 encoder, -1 GUI/automation only
     juce::String paramId;         // HostedAudioProcessorParameter::getParameterID()
-    int paramIndex = -1;          // индекс в getParameters() (запасной ключ)
-    juce::String paramName;       // имя (запасной ключ + показ, если синт не загружен)
+    int paramIndex = -1;          // index in getParameters() (fallback key)
+    juce::String paramName;       // name (fallback key + display when the synth is not loaded)
 
     bool hasParam() const { return paramIndex >= 0 || paramId.isNotEmpty(); }
     void clearParam()     { paramId = {}; paramIndex = -1; paramName = {}; }
@@ -35,7 +35,7 @@ struct MapRow
 struct Preset
 {
     int faderCC[kNumFaders] { 1, 11, 21, 7 };
-    int encCC   = 0;     // 0..95 в Edit (ENC_CC_COUNT)
+    int encCC   = 0;     // 0..95 in Edit (ENC_CC_COUNT)
     int channel = 0;     // 0..15
     MapRow rows[kNumRows];
 
@@ -91,50 +91,51 @@ public:
     void setStateInformation (const void*, int) override;
 
     //==========================================================================
-    // Вложенный инструмент (message thread)
-    void loadInstrument (const juce::PluginDescription&, const juce::MemoryBlock* stateToRestore = nullptr);
+    // Hosted instrument (message thread)
+    void loadInstrument (const juce::PluginDescription&, const juce::MemoryBlock* stateToRestore = nullptr,
+                         bool showWindowWhenLoaded = false);
     void unloadInstrument();
     bool hasInstrument() const                     { return inner != nullptr; }
     juce::AudioPluginInstance* getInstrument()     { return inner.get(); }
     juce::String instrumentName() const;
-    juce::String loadError;                        // последняя ошибка загрузки (показ в GUI)
+    juce::String loadError;                        // last load error (shown in the GUI)
     bool isLoading() const                         { return loadingCount > 0; }
     void showSynthWindow();
     void closeSynthWindow();
-    std::function<void()> onInstrumentChanged;     // для редактора (message thread)
+    std::function<void()> onInstrumentChanged;     // for the editor (message thread)
     juce::SharedResourcePointer<PluginScanner> scanner;
 
-    // Параметры синта для выбора в строках
+    // Synth parameters to choose from
     juce::StringArray instrumentParamNames() const;
 
     //==========================================================================
-    // Строки маппинга текущего пресета (message thread)
+    // Mapping rows of the current preset (message thread)
     MapRow& row (int r)                            { return presets[currentPreset].rows[r]; }
-    void bindRow (int r, int paramIndex);          // -1 = отвязать
+    void bindRow (int r, int paramIndex);          // -1 = unbind
     void setRowSource (int r, int source);
-    juce::String rowParamText (int r) const;       // имя параметра синта (или «—»)
-    juce::String rowValueText (int r) const;       // текст значения параметра синта
-    juce::String slotParamName (int slot) const;   // имя привязанного параметра (пусто — не привязан)
-    std::atomic<bool> showParamNames { true };     // на экране: имя параметра синта (true) или номер CC
+    juce::String rowParamText (int r) const;       // synth parameter name (or "—")
+    juce::String rowValueText (int r) const;       // synth parameter value text
+    juce::String slotParamName (int slot) const;   // bound parameter name (empty = not bound)
+    std::atomic<bool> showParamNames { true };     // on screen: synth parameter name (true) or CC number
     bool rowResolved (int r) const                 { return targetIndex[r].load() >= 0; }
     int  rowTargetIndex (int r) const              { return targetIndex[r].load(); }
     void startParamLearn (int r);
     void cancelParamLearn()                        { learnRow = -1; }
     std::atomic<int> learnRow { -1 };
 
-    juce::AudioParameterFloat* values[kNumRows] {};   // Value 1…8 (автоматизация хоста)
+    juce::AudioParameterFloat* values[kNumRows] {};   // Fader 1…4, Encoder (host automation)
 
-    // Жесты мыши по строке в нашем GUI
+    // Mouse gestures on a row in our GUI
     void rowBeginGesture (int r);
     void rowSetValue (int r, float norm);
     void rowEndGesture (int r);
 
     //==========================================================================
-    // Пресеты (message thread). После изменения — applyPreset().
+    // Presets (message thread). After a change call applyPreset().
     Preset presets[kNumPresets];
     int    currentPreset = 0;
     void   applyPreset (bool silent = true);
-    void   applyPresetFromUser (bool allPresets = false);   // + записать в MidiShip-M (SysEx / Wi-Fi)
+    void   applyPresetFromUser (bool allPresets = false);   // + write to MidiShip-M (SysEx / Wi-Fi)
 
     juce::String deviceIp;
     std::atomic<bool> deviceSysEx { false };
@@ -148,17 +149,17 @@ public:
     std::atomic<float> latencyMs { 0.0f };
     std::atomic<int>   touchTimeoutMs { 400 };
     std::atomic<int>   refreshMs { 0 };
-    std::atomic<bool>  thruToInstrument { true };   // CC фейдеров без привязки -> в синт как MIDI CC
+    std::atomic<bool>  thruToInstrument { true };   // CCs of unbound faders -> to the synth as MIDI CC
     std::atomic<bool>  useHostTime { true };
 
-    // Значение слота (фейдер/энкодер) = Value строки, привязанной к нему, иначе свободное значение
+    // Slot value (fader/encoder) = Value of the row bound to it, else a free value
     int   rowForSlot (int slot) const               { return slotRow[slot].load(); }
     float slotNorm (int slot) const;
     int   value7 (int slot) const;
     int   value14 (int slot) const                  { return juce::roundToInt (slotNorm (slot) * 16383.0f); }
 
-    // Движение рукой (прибор или наш GUI) — только оно переключает экран фейдеры/энкодер.
-    // Автоматизация, синт, прыжок, пресет меняют значения тихо.
+    // A hand move (device or our GUI) is the only thing that switches the screen faders/encoder.
+    // Automation, the synth, a jump or a preset change values quietly.
     std::atomic<uint32_t> userMoveSeq[kNumSlots] {};
 
     void requestSendAll()                           { sendAllSeq.fetch_add (1); }
@@ -190,12 +191,12 @@ public:
     std::atomic<float> measuredLeadMs { 0.0f };
     std::atomic<bool>  hostTimeAvailable { false };
 
-    // Learn CC (как в Link): следующий CC задаёт CC + канал фейдера/энкодера
+    // Learn CC: the next CC sets the CC + channel of a fader/the encoder
     void startLearn (int slot)  { learnStage = 0; learnSlot = slot; }
     void cancelLearn()          { learnSlot = -1; }
     std::atomic<int> learnSlot { -1 };
 
-    // Жесты мыши по фейдерам/энкодеру устройства
+    // Mouse gestures on the device faders/encoder
     void uiBeginGesture (int slot);
     void uiSetValue (int slot, float norm);
     void uiEndGesture (int slot);
@@ -206,22 +207,22 @@ public:
 
     static bool debugEnabled();
 
-    // Журнал отправок на мотор (диагностика «дрожи»): аудиопоток пишет без блокировок,
-    // в отладочной сборке таймер сбрасывает его в лог; тест читает сам.
-    // why: A — изменение Value (автоматизация/GUI/фейдер), F — обратная связь синта, I — начальная/пресет/главный,
-    //      S — Send All, R — периодический повтор, D — отложенная доводка после большого скачка
+    // Log of motor sends (diagnosing jitter): the audio thread writes lock-free,
+    // in a debug build the timer flushes it to the log; the test reads it itself.
+    // why: A Value change (automation/GUI/fader), F synth feedback, I initial/preset/owner,
+    //      S Send All, R periodic resend, D deferred settle after a big jump
     struct MotorEvent { double ms = 0; int slot = 0, v14 = 0; char why = 0; };
     void drainMotorLog (std::vector<MotorEvent>&);
     void installInstrumentForTest (std::unique_ptr<juce::AudioPluginInstance> p) { installInner (std::move (p), nullptr); }
-    std::atomic<bool> isolatedForTest { false };   // тест: не слать в прибор и не слушать его (журнал MOTOR пишется)
+    std::atomic<bool> isolatedForTest { false };   // test: do not send to or listen to the device (the MOTOR log is still written)
 
 private:
-    // --- вложенный синт ---
-    std::unique_ptr<juce::AudioPluginInstance> inner;   // меняется только на message thread под innerLock
+    // --- hosted synth ---
+    std::unique_ptr<juce::AudioPluginInstance> inner;   // changed only on the message thread under innerLock
     juce::SpinLock innerLock;
     std::unique_ptr<SynthWindow> synthWindow;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
-    juce::CriticalSection stateLock;                     // смена синта <-> getStateInformation
+    juce::CriticalSection stateLock;                     // synth change <-> getStateInformation
     juce::MidiBuffer chunkMidi;
     std::atomic<bool> resyncAll { false };
     int64_t lastPollMs = 0;
@@ -231,7 +232,7 @@ private:
     std::atomic<double> innerTail { 0.0 };
     int loadingCount = 0;
     int loadGeneration = 0;
-    std::unique_ptr<juce::XmlElement> pendingInnerXml;   // описание+state, пока синт грузится
+    std::unique_ptr<juce::XmlElement> pendingInnerXml;   // description + state while the synth is loading
     bool prepared = false;
     double preparedRate = 44100.0;
     int    preparedBlock = 512;
@@ -239,20 +240,20 @@ private:
     void installInner (std::unique_ptr<juce::AudioPluginInstance>, const juce::MemoryBlock* state);
     std::unique_ptr<juce::XmlElement> innerToXml();
 
-    // параметры синта по строкам (читаются аудио-потоком под innerLock)
+    // synth parameters per row (read by the audio thread under innerLock)
     juce::AudioProcessorParameter* target[kNumRows] {};
     std::atomic<int> targetIndex[kNumRows];
     std::atomic<int> slotRow[kNumSlots];
-    std::atomic<float> freeValue[kNumSlots] {};          // слот без строки: значение только для CC/GUI
+    std::atomic<float> freeValue[kNumSlots] {};          // slot without a row: value only for CC/GUI
     void resolveTargets (bool pullValues);              // message thread
 
-    // Value -> синт
-    std::atomic<float>   pushedValue[kNumRows];          // последнее значение, отправленное в синт
+    // Value -> synth
+    std::atomic<float>   pushedValue[kNumRows];          // last value sent to the synth
     std::atomic<int64_t> pushedMs[kNumRows] {};
     std::atomic<int64_t> lastAudioMs { 0 };
-    void pushToSynth (int r, float v);                   // любой поток (под innerLock у вызывающего)
+    void pushToSynth (int r, float v);                   // any thread (caller holds innerLock)
 
-    // синт -> Value (слушатель вызывается с любого потока: только атомики)
+    // synth -> Value (the listener is called from any thread: atomics only)
     std::atomic<float>    synthValue[kNumRows] {};
     std::atomic<uint32_t> synthSeq[kNumRows] {};
     uint32_t              seenSynthSeq[kNumRows] {};
@@ -265,16 +266,16 @@ private:
     void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override;
     void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int index) override;
     void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int index) override;
-    void syncFromSynth();                                // message thread (таймер)
+    void syncFromSynth();                                // message thread (timer)
 
-    // Learn param: пошевелить ручку в синте. Параметры, которые меняются сами (LFO, метры), отсеиваются.
+    // Learn param: move a knob in the synth. Parameters that change by themselves (LFO, meters) are filtered out.
     std::atomic<int>     learnParam { -1 };
     std::atomic<int64_t> learnStartMs { 0 };
     static constexpr int kMaxLearnParams = 8192;
     std::atomic<bool>    noisyParam[kMaxLearnParams] {};
     static constexpr int kLearnSettleMs = 300;
 
-    // --- Value / жесты ---
+    // --- Value / gestures ---
     int  rowGestureDepth[kNumRows] {};
     void beginRowGesture (int r);
     void endRowGesture (int r);
@@ -348,13 +349,13 @@ private:
     uint32_t motorLogRead = 0;
     void sendToMotor (int slot, int ch0, int cc, int v14, float norm, bool hiRes, uint64_t when, char why) noexcept;
     std::atomic<bool> valueFromSynth[kNumRows] {};
-    std::atomic<float> synthEcho[kNumRows] {};            // как синт сохранил наше последнее значение (-1 = ещё нет)
-    static constexpr float kQuantTol = 0.02f;            // до 2,5 шага 7-bit: округление синтом, не движение ручки
+    std::atomic<float> synthEcho[kNumRows] {};            // how the synth stored our last value (-1 = not yet)
+    static constexpr float kQuantTol = 0.02f;            // up to 2.5 steps of 7-bit: synth rounding, not a knob move
     bool isSynthEcho (int r, float v, int64_t now) noexcept;
-    int    motorSent14[kNumSlots] { -1, -1, -1, -1, -1 };  // последняя цель мотора (аудиопоток)
-    double motorBigMs[kNumSlots] {};                      // когда ушла большая (> 1024 LSB) цель
+    int    motorSent14[kNumSlots] { -1, -1, -1, -1, -1 };  // last motor target (audio thread)
+    double motorBigMs[kNumSlots] {};                      // when a big (> 1024 LSB) target was sent
     bool   motorPending[kNumSlots] {};
-    bool   encHeldWhilePlaying = false;                   // энкодер не слали прибору во время Play — отправить после стопа
+    bool   encHeldWhilePlaying = false;                   // encoder was not sent to the device during Play: send it after stop
     static constexpr double kSettleMs = 400.0;
 
     juce::MidiBuffer scratch;

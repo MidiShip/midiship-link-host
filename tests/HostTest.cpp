@@ -1,7 +1,5 @@
-// Copyright (c) 2026 MidiShip
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Автотест MidiShip Link Host без DAW: процессор + Apple DLSMusicDevice (есть на любом Mac).
-// Проверяет: загрузку синта, привязку строки, Value -> синт, синт -> Value, звук, сохранение/восстановление.
+// MidiShip Link Host console test without a DAW: processor + Apple DLSMusicDevice (on every Mac).
+// Checks: synth loading, row binding, Value -> synth, synth -> Value, sound, save/restore.
 #include "../Source/PluginProcessor.h"
 
 static int failures = 0;
@@ -37,8 +35,8 @@ static float render (LinkHostProcessor& p, juce::MidiBuffer midi, int blocks)
 
 
 //==============================================================================
-// Синт-заглушка для теста «прыжка»: параметр квантуется (шаг 1/100, как у многих синтов),
-// о своём значении синт сообщает асинхронно (как AU-событие).
+// Fake synth for the jump test: the parameter is quantised (step 1/100, like many synths),
+// and the synth reports its value asynchronously (like an AU event).
 struct FakeParam : juce::HostedAudioProcessorParameter
 {
     std::atomic<float> v { 0.5f };
@@ -46,7 +44,7 @@ struct FakeParam : juce::HostedAudioProcessorParameter
     float getValue() const override                { return v.load(); }
     void setValue (float nv) override
     {
-        const float q = std::round (nv * 100.0f) / 100.0f;   // квантование синта
+        const float q = std::round (nv * 100.0f) / 100.0f;   // synth quantisation
         v = q;
         juce::MessageManager::callAsync ([this, q] { sendValueChangedMessageToListeners (q); });
     }
@@ -84,13 +82,13 @@ struct FakeSynth : juce::AudioPluginInstance
     void setStateInformation (const void*, int) override {}
 };
 
-// Прыжок по таймлайну: Value 1 скачком 0.20 -> 0.8137, дальше 1,5 с «реального» времени (блок 10,7 мс + таймер).
-// reassert: хост в Read заново выставляет значение автоматизации каждый блок.
+// Timeline jump: Value 1 jumps 0.20 -> 0.8137, then 1.5 s of "real" time (10.7 ms blocks + timer).
+// reassert: the host in Read sets the automation value again every block.
 static int jumpTest (bool cc14, bool reassert)
 {
     LinkHostProcessor p;
-    p.isolatedForTest = true;       // реальный MidiShip-M (если подключён) не участвует
-    p.followTrack = false;          // этот экземпляр всегда ведёт прибор
+    p.isolatedForTest = true;       // a real MidiShip-M (if connected) takes no part
+    p.followTrack = false;          // this instance always drives the device
     p.cc14 = cc14;
     p.setRateAndBufferSizeDetails (48000.0, 512);
     p.prepareToPlay (48000.0, 512);
@@ -115,7 +113,7 @@ static int jumpTest (bool cc14, bool reassert)
     ev.clear();
 
     const double t0 = juce::Time::getMillisecondCounterHiRes();
-    p.values[0]->setValueNotifyingHost (0.8137f);   // прыжок
+    p.values[0]->setValueNotifyingHost (0.8137f);   // jump
     run (1500, reassert ? 0.8137f : -1.0f);
     p.drainMotorLog (ev);
     int n = 0;
@@ -131,8 +129,8 @@ static int jumpTest (bool cc14, bool reassert)
     return n;
 }
 
-// Ручка в окне синта: параметр меняется каждые 10 мс на 0.005 (0,6 с). Мотор должен идти следом
-// часто и без больших пауз (раньше — рывки раз в 150–200 мс).
+// Knob in the synth window: the parameter changes by 0.005 every 10 ms (0.6 s). The motor must follow
+// often and without long gaps (it used to step every 150-200 ms).
 static bool knobTest()
 {
     LinkHostProcessor p;
@@ -155,7 +153,7 @@ static bool knobTest()
     for (int k = 0; k < 60; ++k)
     {
         v = juce::jmin (1.0f, v + 0.005f);
-        param->setValueNotifyingHost (v);   // как GUI синта
+        param->setValueNotifyingHost (v);   // like the synth GUI
         p.processBlock (buf, midi);
         juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
     }
@@ -176,7 +174,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI gui;
     std::cout << "MidiShip Link Host test" << std::endl;
 
-    if (std::getenv ("LINKHOST_SCAN") != nullptr)   // отдельный режим: сканирование VST3 (кеш пользователя)
+    if (std::getenv ("LINKHOST_SCAN") != nullptr)   // separate mode: VST3 scan (user cache)
     {
         juce::SharedResourcePointer<PluginScanner> sc;
         const auto t0 = juce::Time::getMillisecondCounter();
@@ -239,55 +237,55 @@ int main()
     check (params.size() > 0, "synth has parameters");
     if (params.isEmpty()) return 1;
 
-    // строка 1 (Fader 1) -> параметр 0
+    // row 1 (Fader 1) -> parameter 0
     const int k = 0;
     proc.bindRow (0, k);
     check (proc.rowResolved (0), "row 1 bound to " + proc.rowParamText (0));
     check (std::abs (proc.values[0]->get() - params[k]->getValue()) < 1.0e-4f, "Value 1 pulled from synth on bind");
     check (proc.rowForSlot (0) == 0, "fader 1 drives row 1");
 
-    // Value 1 (автоматизация хоста) -> параметр синта
+    // Value 1 (host automation) -> synth parameter
     proc.values[0]->setValueNotifyingHost (0.25f);
     render (proc, {}, 1);
     check (std::abs (params[k]->getValue() - 0.25f) < 0.02f, "Value 1 = 0.25 -> synth param = " + juce::String (params[k]->getValue()));
 
-    // параметр синта (ручка в окне синта) -> Value 1
+    // synth parameter (knob in the synth window) -> Value 1
     pump (300);
     params[k]->setValueNotifyingHost (0.75f);
     pump (600, [&] { return std::abs (proc.values[0]->get() - 0.75f) < 0.02f; });
     check (std::abs (proc.values[0]->get() - 0.75f) < 0.02f, "synth param = 0.75 -> Value 1 = " + juce::String (proc.values[0]->get()));
     check (std::abs (proc.slotNorm (0) - proc.values[0]->get()) < 1.0e-6f, "fader 1 (motor) follows Value 1");
 
-    // Learn param: строка 2 привязывается к ручке, которую пошевелили в синте
+    // Learn param: row 2 binds to the knob moved in the synth
     proc.startParamLearn (1);
     pump (400);
     params[1]->setValueNotifyingHost (0.3f);
     pump (500, [&] { return proc.rowResolved (1); });
     check (proc.rowResolved (1) && proc.rowTargetIndex (1) == 1, "Learn param: row 2 -> " + proc.rowParamText (1));
-    proc.values[1]->setValueNotifyingHost (0.75f);   // громкость обратно
+    proc.values[1]->setValueNotifyingHost (0.75f);   // volume back
     render (proc, {}, 1);
 
-    // звук: нота в синт
-    if (wanted.isNotEmpty()) pump (4000);   // большие синты догружают патч в фоне
+    // sound: a note into the synth
+    if (wanted.isNotEmpty()) pump (4000);   // big synths finish loading the patch in the background
     juce::MidiBuffer notes;
     notes.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 110), 0);
     const float rms = render (proc, notes, 40);
     check (rms > 1.0e-4f, "note 60 renders audio, rms " + juce::String (rms, 5));
 
-    // нота касания 104 на канале прибора в синт не попадает (синт не должен её сыграть)
+    // touch note 104 on the device channel does not reach the synth (the synth must not play it)
     {
         juce::MidiBuffer off;
         off.addEvent (juce::MidiMessage::allNotesOff (1), 0);
         off.addEvent (juce::MidiMessage::allSoundOff (1), 0);
         render (proc, off, 200);
-        const float base = render (proc, {}, 20);   // хвост реверба/дилея синта
+        const float base = render (proc, {}, 20);   // synth reverb/delay tail
         juce::MidiBuffer touch;
         touch.addEvent (juce::MidiMessage::noteOn (1, 104, (juce::uint8) 127), 0);
         const float t = render (proc, touch, 20);
         check (t <= base * 1.2f + 1.0e-5f, "touch note 104 filtered, rms " + juce::String (t, 6) + " (tail " + juce::String (base, 6) + ")");
     }
 
-    if (auto* shot = std::getenv ("LINKHOST_SNAPSHOT"))   // снимок редактора (README)
+    if (auto* shot = std::getenv ("LINKHOST_SNAPSHOT"))   // editor snapshot (README)
     {
         proc.bindRow (2, juce::jmin (2, params.size() - 1));
         proc.bindRow (kEncSlot, juce::jmin (3, params.size() - 1));
@@ -301,7 +299,7 @@ int main()
         std::cout << "  snapshot " << f.getFullPathName() << std::endl;
     }
 
-    // 5 элементов: Fader 1…4 + Encoder, подписи на экране
+    // 5 controls: Fader 1…4 + Encoder, labels on screen
     {
         auto& ps = proc.getParameters();
         int ours = 0;
@@ -313,7 +311,7 @@ int main()
         check (proc.learnRow.load() == 1, "param learn armed on fader 2");
         proc.cancelParamLearn();
     }
-    // экран: автоматизация/синт энкодера не переключают вид на энкодер, движение рукой — переключает
+    // screen: encoder automation/synth do not switch the view to the encoder, a hand move does
     {
         proc.isolatedForTest = true;
         proc.ui.view = ShipUi::View::faders;
@@ -336,11 +334,11 @@ int main()
         proc.uiEndGesture (0);
         pump (50);
         check (proc.ui.view == ShipUi::View::faders, "moving a fader shows the faders screen");
-        proc.values[0]->setValueNotifyingHost (0.75f);   // как было: дальше проверяется сохранение
+        proc.values[0]->setValueNotifyingHost (0.75f);   // as before: saving is checked next
         pump (300);
         proc.isolatedForTest = false;
     }
-    // старый state с 8 строками (Value 1…8) не роняет плагин: лишнее игнорируется
+    // an old state with 8 rows does not crash the plug-in: the extra rows are ignored
     {
         juce::XmlElement x ("MidiShipLinkHost");
         x.setAttribute ("version", 1);
@@ -361,7 +359,7 @@ int main()
         check (p3.row (4).source == 4 && p3.row (4).paramName == "P4", "old 8-row state loads (rows 0..4, fixed sources)");
     }
 
-    // сохранение и восстановление
+    // save and restore
     juce::MemoryBlock state;
     proc.getStateInformation (state);
     check (state.getSize() > 100, "state size " + juce::String ((int) state.getSize()));
@@ -371,7 +369,7 @@ int main()
         p2.prepareToPlay (48000.0, 512);
         p2.setStateInformation (state.getData(), (int) state.getSize());
         pump (5000, [&] { return p2.hasInstrument(); });
-        pump (500);   // AU применяет state асинхронно: Value подтягивается опросом (до ~0,35 с)
+        pump (500);   // AU applies the state asynchronously: Value catches up via polling (up to ~0.35 s)
         check (p2.hasInstrument() && p2.instrumentName() == proc.instrumentName(), "restored instrument " + p2.instrumentName());
         check (p2.rowResolved (0) && p2.rowTargetIndex (0) == proc.rowTargetIndex (0), "restored row 1 -> " + p2.rowParamText (0));
         if (p2.hasInstrument())
@@ -381,7 +379,7 @@ int main()
         p2.releaseResources();
     }
 
-    // пресет 2: своя привязка
+    // preset 2: its own binding
     proc.currentPreset = 1;
     proc.applyPreset();
     check (! proc.rowResolved (0), "preset 2 has its own (empty) mapping");
@@ -393,7 +391,7 @@ int main()
     check (! proc.hasInstrument(), "unloaded");
     proc.releaseResources();
 
-    // собранный VST3 и AU грузятся как инструменты
+    // the built VST3 and AU load as instruments
     for (auto* fmt : proc.scanner->formatManager.getFormats())
     {
         juce::OwnedArray<juce::PluginDescription> found;

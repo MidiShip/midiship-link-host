@@ -10,7 +10,7 @@ namespace
     constexpr float kWinW = kBoxW;   // the case fills the window edge to edge
     constexpr float kFaderX[kNumFaders] = { 14.5f, 33.0f, 51.5f, 70.0f };
     constexpr float kSlotTop = 45.0f, kSlotBottom = 136.0f, kScrewTop = 40.0f, kScrewBottom = 141.0f;
-    constexpr float kCapW = 11.0f, kCapH = 13.0f, kTravelTop = 53.0f, kTravel = 75.0f;    // в окне 3/4 реального хода 100 мм (компактнее)
+    constexpr float kCapW = 11.0f, kCapH = 13.0f, kTravelTop = 53.0f, kTravel = 75.0f;    // the window shows 3/4 of the real 100 mm travel (more compact)
     constexpr float kOledX = 27.0f, kOledY = 5.0f, kOledW = 54.0f, kOledH = 28.0f;
     constexpr float kActX = 28.4f, kActY = 6.2f, kActW = 51.2f, kActH = 25.6f;            // 128 x 64 px, 0.4 mm
     constexpr float kKnobX = 14.5f, kKnobY = 19.0f, kKnobR = 8.0f;
@@ -27,11 +27,11 @@ namespace
 
 //==============================================================================
 //==============================================================================
-// Список параметров синта с поиском (в CallOutBox)
+// Searchable synth parameter list (in a CallOutBox)
 namespace
 {
     juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
-    juce::String slotName (int s) { return s == kEncSlot ? u8 ("Энкодер") : u8 ("Фейдер ") + juce::String (s + 1); }
+    juce::String slotName (int s) { return s == kEncSlot ? juce::String ("Encoder") : juce::String ("Fader ") + juce::String (s + 1); }
 }
 
 class ParamPicker : public juce::Component,
@@ -41,7 +41,7 @@ public:
     ParamPicker (const juce::StringArray& names, int current, std::function<void (int)> chosen)
         : all (names), currentIndex (current), onChosen (std::move (chosen))
     {
-        search.setTextToShowWhenEmpty (u8 ("Поиск параметра…"), kDim);
+        search.setTextToShowWhenEmpty (juce::String::fromUTF8 ("Search parameter…"), kDim);
         search.onTextChange = [this] { refilter(); };
         search.onReturnKey = [this] { if (filtered.size() > 1) choose (filtered[1]); };
         addAndMakeVisible (search);
@@ -68,7 +68,7 @@ private:
     void refilter()
     {
         filtered.clearQuick();
-        filtered.add (-1);   // «не привязано»
+        filtered.add (-1);   // "not bound"
         const auto q = search.getText().trim();
         for (int i = 0; i < all.size(); ++i)
             if (q.isEmpty() || all[i].containsIgnoreCase (q) || juce::String (i) == q)
@@ -87,7 +87,7 @@ private:
         if (selected) g.fillAll (kAccent.withAlpha (0.25f));
         g.setColour (i < 0 ? kDim : kText);
         g.setFont (juce::FontOptions (13.0f));
-        const auto text = i < 0 ? u8 ("— не привязано (CC)") : juce::String (i) + ":  " + all[i];
+        const auto text = i < 0 ? juce::String::fromUTF8 ("— not bound (CC)") : juce::String (i) + ":  " + all[i];
         g.drawText (text, 6, 0, w - 8, h, juce::Justification::centredLeft, true);
     }
     void listBoxItemClicked (int rowNumber, const juce::MouseEvent&) override { pick (rowNumber); }
@@ -602,7 +602,7 @@ void DeviceView::oledClick (juce::Point<float> p)
     }
     if (oy < 48) return;
 
-    // подпись элемента: в режиме имён — выбор параметра синта, иначе — номер CC
+    // control label: in names mode pick a synth parameter, otherwise the CC number
     const int slot = ui.view == ShipUi::View::encoder ? kEncSlot : juce::jlimit (0, kNumFaders - 1, ox / 32);
     if (ui.mode == ShipUi::Mode::normal && proc.showParamNames.load() && proc.hasInstrument())
     {
@@ -630,7 +630,7 @@ void DeviceView::showParamPicker (int slot)
     if (! proc.hasInstrument())
     {
         juce::PopupMenu m;
-        m.addItem (u8 ("Сначала загрузите инструмент"), false, false, nullptr);
+        m.addItem (juce::String ("Load an instrument first"), false, false, nullptr);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
         return;
     }
@@ -644,7 +644,7 @@ juce::PopupMenu DeviceView::instrumentMenu()
     auto& sc = *proc.scanner;
     auto types = sc.getInstruments();
     std::map<juce::String, juce::Array<juce::PluginDescription>> byMaker;
-    for (auto& t : types) byMaker[t.manufacturerName.isNotEmpty() ? t.manufacturerName : u8 ("(без производителя)")].add (t);
+    for (auto& t : types) byMaker[t.manufacturerName.isNotEmpty() ? t.manufacturerName : juce::String ("(no manufacturer)")].add (t);
 
     juce::PopupMenu m;
     const auto current = proc.hasInstrument() ? proc.getInstrument()->getPluginDescription() : juce::PluginDescription();
@@ -656,21 +656,21 @@ juce::PopupMenu DeviceView::instrumentMenu()
         {
             const auto fmt = t.pluginFormatName == "AudioUnit" ? juce::String ("AU") : t.pluginFormatName;
             const bool ticked = proc.hasInstrument() && current.fileOrIdentifier == t.fileOrIdentifier;
-            sub.addItem (t.name + "  (" + fmt + ")", true, ticked, [this, t] { proc.loadInstrument (t); });
+            sub.addItem (t.name + "  (" + fmt + ")", true, ticked, [this, t] { proc.loadInstrument (t, nullptr, true); });
         }
         m.addSubMenu (maker, sub, true, nullptr, proc.hasInstrument() && current.manufacturerName == maker);
     }
-    if (types.isEmpty()) m.addItem (u8 ("Инструментов не найдено"), false, false, nullptr);
+    if (types.isEmpty()) m.addItem (juce::String ("No instruments found"), false, false, nullptr);
 
     m.addSeparator();
     if (sc.isScanning())
-        m.addItem (u8 ("Остановить сканирование VST3 (") + juce::String (juce::roundToInt (sc.scanProgress() * 100.0f)) + "%)",
+        m.addItem (juce::String ("Stop VST3 scan (") + juce::String (juce::roundToInt (sc.scanProgress() * 100.0f)) + "%)",
                    [&sc] { sc.cancelScan(); });
     else
-        m.addItem (sc.vst3Scanned() ? u8 ("Пересканировать VST3 (новые/изменённые)") : u8 ("Сканировать VST3-инструменты…"),
+        m.addItem (sc.vst3Scanned() ? juce::String ("Rescan VST3 (new/changed)") : juce::String::fromUTF8 ("Scan VST3 instruments…"),
                    [&sc] { sc.startVst3Scan(); });
     if (sc.numBlacklisted() > 0)
-        m.addItem (u8 ("Очистить чёрный список VST3 (") + juce::String (sc.numBlacklisted()) + ")", [&sc] { sc.clearBlacklist(); });
+        m.addItem (juce::String ("Clear VST3 blacklist (") + juce::String (sc.numBlacklisted()) + ")", [&sc] { sc.clearBlacklist(); });
     return m;
 }
 
@@ -679,22 +679,22 @@ void DeviceView::showMenu (int forSlot)
     juce::PopupMenu m;
     const bool has = proc.hasInstrument();
 
-    // --- фейдер / энкодер под мышью ---
+    // --- fader / encoder under the mouse ---
     if (forSlot >= 0)
     {
         auto pname = proc.slotParamName (forSlot);
         m.addSectionHeader (slotName (forSlot) + ": " + (pname.isNotEmpty() ? pname : u8 ("CC ")
                             + juce::String (forSlot == kEncSlot ? proc.presets[proc.currentPreset].encCC
                                                                 : proc.presets[proc.currentPreset].faderCC[forSlot])));
-        m.addItem (u8 ("Привязать параметр синта…"), has, false, [this, forSlot] { showParamPicker (forSlot); });
-        m.addItem (u8 ("Learn: пошевелить ручку в окне синта"), has, proc.learnRow.load() == forSlot, [this, forSlot]
+        m.addItem (juce::String::fromUTF8 ("Bind synth parameter…"), has, false, [this, forSlot] { showParamPicker (forSlot); });
+        m.addItem (juce::String ("Learn: move a knob in the synth window"), has, proc.learnRow.load() == forSlot, [this, forSlot]
         {
             if (proc.learnRow.load() == forSlot) { proc.cancelParamLearn(); return; }
             proc.startParamLearn (forSlot);
             proc.showSynthWindow();
         });
-        m.addItem (u8 ("Отвязать параметр (снова CC)"), proc.row (forSlot).hasParam(), false, [this, forSlot] { proc.bindRow (forSlot, -1); });
-        m.addItem (u8 ("Learn CC: следующий CC с MidiShip-M"), true, proc.learnSlot.load() == forSlot, [this, forSlot]
+        m.addItem (juce::String ("Unbind parameter (back to CC)"), proc.row (forSlot).hasParam(), false, [this, forSlot] { proc.bindRow (forSlot, -1); });
+        m.addItem (juce::String ("Learn CC: next CC from MidiShip-M"), true, proc.learnSlot.load() == forSlot, [this, forSlot]
         {
             if (proc.learnSlot.load() == forSlot) proc.cancelLearn(); else proc.startLearn (forSlot);
         });
@@ -712,40 +712,40 @@ void DeviceView::showMenu (int forSlot)
                 repaint();
             });
         }
-        m.addSubMenu (u8 ("Номер CC (пресет ") + juce::String (proc.currentPreset + 1) + ")", cc);
+        m.addSubMenu (juce::String ("CC number (preset ") + juce::String (proc.currentPreset + 1) + ")", cc);
         m.addSeparator();
     }
     else if (proc.learnRow.load() >= 0 || proc.learnSlot.load() >= 0)
     {
-        m.addItem (u8 ("Отменить Learn"), [this] { proc.cancelParamLearn(); proc.cancelLearn(); });
+        m.addItem (juce::String ("Cancel Learn"), [this] { proc.cancelParamLearn(); proc.cancelLearn(); });
         m.addSeparator();
     }
 
-    // --- инструмент ---
-    m.addSectionHeader (has ? u8 ("Синт: ") + proc.instrumentName()
-                            : (proc.isLoading() ? u8 ("Загрузка: ") + proc.instrumentName() : u8 ("Синт не загружен")));
+    // --- instrument ---
+    m.addSectionHeader (has ? juce::String ("Synth: ") + proc.instrumentName()
+                            : (proc.isLoading() ? juce::String::fromUTF8 ("Loading: ") + proc.instrumentName() : juce::String ("No synth loaded")));
     if (proc.loadError.isNotEmpty() && ! has) m.addItem (proc.loadError, false, false, nullptr);
-    m.addSubMenu (has ? u8 ("Заменить инструмент") : u8 ("Загрузить инструмент"), instrumentMenu());
-    m.addItem (u8 ("Показать окно синта"), has, false, [this] { proc.showSynthWindow(); });
-    m.addItem (u8 ("Выгрузить инструмент"), has, false, [this] { proc.unloadInstrument(); });
+    m.addSubMenu (has ? juce::String ("Replace instrument") : juce::String ("Load instrument"), instrumentMenu());
+    m.addItem (juce::String ("Show instrument window"), has, false, [this] { proc.showSynthWindow(); });
+    m.addItem (juce::String ("Unload instrument"), has, false, [this] { proc.unloadInstrument(); });
     m.addSeparator();
 
-    // --- пресеты и экран ---
+    // --- presets and screen ---
     juce::PopupMenu presets;
     for (int i = 0; i < kNumPresets; ++i)
-        presets.addItem (u8 ("Пресет ") + juce::String (i + 1), true, i == proc.currentPreset, [this, i]
+        presets.addItem (juce::String ("Preset ") + juce::String (i + 1), true, i == proc.currentPreset, [this, i]
         {
             proc.currentPreset = i;
             proc.ui.view = ShipUi::View::faders;
             proc.applyPresetFromUser();
             repaint();
         });
-    m.addSubMenu (u8 ("Пресет: ") + juce::String (proc.currentPreset + 1), presets);
+    m.addSubMenu (juce::String ("Preset: ") + juce::String (proc.currentPreset + 1), presets);
     juce::PopupMenu labels;
-    labels.addItem (u8 ("Имя параметра синта"), true, proc.showParamNames.load(), [this] { proc.showParamNames = true; });
-    labels.addItem (u8 ("Номер CC"), true, ! proc.showParamNames.load(), [this] { proc.showParamNames = false; });
-    m.addSubMenu (u8 ("Подписи на экране"), labels);
-    m.addSubMenu (u8 ("Настройки"), settingsMenu());
+    labels.addItem (juce::String ("Synth parameter name"), true, proc.showParamNames.load(), [this] { proc.showParamNames = true; });
+    labels.addItem (juce::String ("CC number"), true, ! proc.showParamNames.load(), [this] { proc.showParamNames = false; });
+    m.addSubMenu (juce::String ("Screen labels"), labels);
+    m.addSubMenu (juce::String ("Settings"), settingsMenu());
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
 }
@@ -760,60 +760,60 @@ juce::PopupMenu DeviceView::settingsMenu()
     for (int i = 0; i < names.size(); ++i)
         ports.addItem (names[i], true, names[i] == pref || names[i] == port.getConnectedName(),
                        [this, n = names[i]] { proc.port->setPreferredName (n); });
-    if (names.isEmpty()) ports.addItem (u8 ("Нет MIDI-портов"), false, false, nullptr);
+    if (names.isEmpty()) ports.addItem (juce::String ("No MIDI ports"), false, false, nullptr);
     ports.addSeparator();
-    ports.addItem (u8 ("Обновить список"), [this] { proc.port->rescanNow(); });
-    m.addSubMenu (u8 ("MIDI-порт MidiShip-M"), ports);
+    ports.addItem (juce::String ("Refresh list"), [this] { proc.port->rescanNow(); });
+    m.addSubMenu (juce::String ("MidiShip-M MIDI port"), ports);
     m.addSeparator();
 
     for (int i = 0; i < kNumSlots; ++i)
         learn.addItem (slotName (i), true, proc.learnSlot.load() == i, [this, i] { proc.startLearn (i); });
-    m.addSubMenu (u8 ("Learn CC (текущий пресет)"), learn);
-    m.addItem (u8 ("Edit CC (удержать энкодер)"), proc.ui.mode != ShipUi::Mode::service, proc.ui.mode == ShipUi::Mode::edit,
+    m.addSubMenu (juce::String ("Learn CC (current preset)"), learn);
+    m.addItem (juce::String ("Edit CC (hold encoder)"), proc.ui.mode != ShipUi::Mode::service, proc.ui.mode == ShipUi::Mode::edit,
                [this] { proc.ui.hold(); });
-    m.addItem (u8 ("Сервисное меню (10 кликов)"), proc.ui.mode == ShipUi::Mode::normal, false, [this] { proc.ui.clicks (10); });
+    m.addItem (juce::String ("Service menu (10 clicks)"), proc.ui.mode == ShipUi::Mode::normal, false, [this] { proc.ui.clicks (10); });
     m.addSeparator();
 
     m.addItem ("14-bit CC", true, proc.cc14.load(), [this] { proc.cc14 = ! proc.cc14.load(); proc.applyPreset (true); });
-    m.addItem (u8 ("Клик энкодера шлёт все CC (Send All CC)"), true, proc.sendAllCC.load(), [this] { proc.sendAllCC = ! proc.sendAllCC.load(); });
-    m.addItem (u8 ("Показывать MIDI-канал (5 кликов)"), true, proc.extended.load(), [this] { proc.extended = ! proc.extended.load(); proc.ui.presetsChangedExternally(); });
-    m.addItem (u8 ("CC непривязанных фейдеров — в синт"), true, proc.thruToInstrument.load(), [this] { proc.thruToInstrument = ! proc.thruToInstrument.load(); });
-    m.addItem (u8 ("Время буфера хоста"), true, proc.useHostTime.load(), [this] { proc.useHostTime = ! proc.useHostTime.load(); });
+    m.addItem (juce::String ("Encoder click sends all CC (Send All CC)"), true, proc.sendAllCC.load(), [this] { proc.sendAllCC = ! proc.sendAllCC.load(); });
+    m.addItem (juce::String ("Show MIDI channel (5 clicks)"), true, proc.extended.load(), [this] { proc.extended = ! proc.extended.load(); proc.ui.presetsChangedExternally(); });
+    m.addItem (juce::String::fromUTF8 ("Unbound faders send CC to the synth"), true, proc.thruToInstrument.load(), [this] { proc.thruToInstrument = ! proc.thruToInstrument.load(); });
+    m.addItem (juce::String ("Use host buffer time"), true, proc.useHostTime.load(), [this] { proc.useHostTime = ! proc.useHostTime.load(); });
 
     for (float ms : { -20.0f, -10.0f, -5.0f, -2.0f, 0.0f, 2.0f, 5.0f, 10.0f, 20.0f })
-        offset.addItem ((ms > 0 ? "+" : "") + juce::String ((int) ms) + u8 (" мс"), true, juce::approximatelyEqual (proc.latencyMs.load(), ms),
+        offset.addItem ((ms > 0 ? "+" : "") + juce::String ((int) ms) + juce::String (" ms"), true, juce::approximatelyEqual (proc.latencyMs.load(), ms),
                         [this, ms] { proc.latencyMs = ms; });
-    m.addSubMenu (u8 ("Сдвиг отправки на MidiShip-M"), offset);
+    m.addSubMenu (juce::String ("Send offset to MidiShip-M"), offset);
     for (int ms : { 200, 400, 800, 1500 })
-        release.addItem (juce::String (ms) + u8 (" мс"), true, proc.touchTimeoutMs.load() == ms, [this, ms] { proc.touchTimeoutMs = ms; });
-    m.addSubMenu (u8 ("Отпускание (без нот касания)"), release);
+        release.addItem (juce::String (ms) + juce::String (" ms"), true, proc.touchTimeoutMs.load() == ms, [this, ms] { proc.touchTimeoutMs = ms; });
+    m.addSubMenu (juce::String ("Release (without touch notes)"), release);
     for (int ms : { 0, 500, 1000, 2000 })
-        resend.addItem (ms == 0 ? u8 ("Выкл") : juce::String (ms) + u8 (" мс"), true, proc.refreshMs.load() == ms, [this, ms] { proc.refreshMs = ms; });
-    m.addSubMenu (u8 ("Повтор значений на MidiShip-M"), resend);
+        resend.addItem (ms == 0 ? juce::String ("Off") : juce::String (ms) + juce::String (" ms"), true, proc.refreshMs.load() == ms, [this, ms] { proc.refreshMs = ms; });
+    m.addSubMenu (juce::String ("Resend values to MidiShip-M"), resend);
 
     m.addSeparator();
     juce::PopupMenu follow;
-    follow.addItem (u8 ("Выкл (шлёт каждый трек)"), true, ! proc.followTrack.load(), [this]
+    follow.addItem (juce::String ("Off (every track sends)"), true, ! proc.followTrack.load(), [this]
     {
         proc.followTrack = false; repaint();
     });
-    follow.addItem (u8 ("По касанию / клику по контроллеру"), true, proc.followTrack.load() && ! proc.followSurface.load(), [this]
+    follow.addItem (juce::String ("On touch / click on the controller"), true, proc.followTrack.load() && ! proc.followSurface.load(), [this]
     {
         proc.followTrack = true; proc.followSurface = false; proc.claimByUser(); repaint();
     });
-    follow.addItem (u8 ("По выбору трека в Logic (Mackie) + касание"), true, proc.followTrack.load() && proc.followSurface.load(), [this]
+    follow.addItem (juce::String ("On track selection (Logic, Cubase, REAPER) + touch"), true, proc.followTrack.load() && proc.followSurface.load(), [this]
     {
         proc.followTrack = true; proc.followSurface = true; proc.claimByUser(); repaint();
     });
-    m.addSubMenu (u8 ("Следовать за выбранным треком"), follow);
-    m.addItem (u8 ("Wi-Fi адрес MidiShip-M") + (proc.deviceIp.isNotEmpty() ? ": " + proc.deviceIp : juce::String ("...")), [this]
+    m.addSubMenu (juce::String ("Follow selected track"), follow);
+    m.addItem (juce::String ("MidiShip-M Wi-Fi address") + (proc.deviceIp.isNotEmpty() ? ": " + proc.deviceIp : juce::String ("...")), [this]
     {
-        auto* w = new juce::AlertWindow (u8 ("Wi-Fi адрес MidiShip-M"),
-                                         u8 ("IP прибора (Info в сервисном меню). Плагин записывает туда назначения CC.\nПусто — выкл."),
+        auto* w = new juce::AlertWindow (juce::String ("MidiShip-M Wi-Fi address"),
+                                         juce::String::fromUTF8 ("Device IP (Info in the service menu). The plug-in writes CC assignments there.\nEmpty = off."),
                                          juce::MessageBoxIconType::NoIcon, this);
         w->addTextEditor ("ip", proc.deviceIp);
         w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-        w->addButton (u8 ("Отмена"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->addButton (juce::String ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
         w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int r)
         {
             if (r == 1) { proc.deviceIp = w->getTextEditorContents ("ip").trim(); proc.applyPresetFromUser (true); }

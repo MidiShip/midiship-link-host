@@ -7,7 +7,7 @@
 #include <notify.h>
 #include <stdlib.h>
 
-// MidiShip Link Host: свой виртуальный порт Mackie
+// MidiShip Link Host: its own virtual Mackie port
 #define MS_SURFACE_NAME CFSTR ("MidiShip Link Host Surface")
 #define MS_SURFACE_ID   0x4D534853
 #include <unistd.h>
@@ -152,7 +152,7 @@ namespace
         return s;
     }
 
-    // Лучшее совпадение: точное имя > имя начинается с подстроки > содержит подстроку.
+    // Best match: exact name > name starts with the substring > contains the substring.
     template <typename CountFn, typename GetFn>
     MIDIEndpointRef findEndpoint (const juce::String& wanted, CountFn count, GetFn get, juce::String& nameOut)
     {
@@ -190,7 +190,7 @@ MidiShipPort::MidiShipPort()
 {
     selfRef = this;
 
-    // Общее имя уведомления: арбитраж «главного» идёт между всеми экземплярами плагинов MidiShip.
+    // Shared notification name: owner arbitration runs between all MidiShip plug-in instances.
     // Another process (Logic may host plug-ins out of process) claimed the device: we stop sending.
     selfToken = (((uint64_t) arc4random()) << 32 | arc4random()) | 1;
     notify_register_check (kClaimNotification, &notifyPostToken);
@@ -249,7 +249,7 @@ MidiShipPort::~MidiShipPort()
     if (surfaceSrc != 0) MIDIEndpointDispose (surfaceSrc);
     if (notifyListenToken >= 0) notify_cancel (notifyListenToken);
     if (notifyPostToken >= 0)   notify_cancel (notifyPostToken);
-    // Порт живёт, пока жив хотя бы один экземпляр плагина. Сначала глушим колбэки.
+    // The port lives while at least one plug-in instance is alive. Silence the callbacks first.
     if (inPort != 0)  MIDIPortDispose (inPort);
     if (selectPort != 0) MIDIPortDispose (selectPort);
     if (outPort != 0) MIDIPortDispose (outPort);
@@ -263,7 +263,7 @@ void MidiShipPort::handlePacketWords (const uint32_t* words, uint32_t count)
     {
         const uint32_t w = words[i];
         const uint32_t type = w >> 28;
-        // Длина UMP в словах по типу сообщения
+        // UMP length in words by message type
         static constexpr uint8_t sizes[16] = { 1,1,1,2,2,4,1,1,2,2,2,3,3,4,4,4 };
         const uint32_t len = sizes[type];
 
@@ -324,7 +324,7 @@ void MidiShipPort::sendCC14 (int channel0, int cc, int value14, bool hiRes, uint
     if (hiRes && cc + 32 <= 127)
         words[n++] = (0x2u << 28) | ((uint32_t) status << 16) | ((uint32_t) ((cc + 32) & 0x7F) << 8) | (uint32_t) (value14 & 0x7F);
 
-    // MSB и LSB — в одном пакете с одной меткой времени, чтобы прошивка не видела промежуточный шаг.
+    // MSB and LSB in one packet with one time stamp, so the firmware never sees an intermediate step.
     midi1::PacketBuf pb;
     if (pb.fill (words, n, (MIDITimeStamp) hostTime))
         MIDISend ((MIDIPortRef) outPort, dest, pb.list());
@@ -357,8 +357,8 @@ void MidiShipPort::sendSysEx (const uint8_t* payload, size_t size)
 void MidiShipPort::enableSurface()
 {
     if (surfaceDst != 0 || client == 0) return;
-    // Уже есть в системе (другой процесс хоста, например AUHostingService) — второй не создаём:
-    // Logic добавил бы на него ещё один Mackie Control. Проверка — не чаще раза в 2 с.
+    // Already in the system (another host process, e.g. AUHostingService): do not create a second one,
+    // Logic would add another Mackie Control for it. Checked at most every 2 s.
     {
         static std::atomic<juce::uint32> lastCheck { 0 };
         const auto now = juce::Time::getMillisecondCounter();
@@ -453,7 +453,7 @@ void MidiShipPort::surfaceSysEx()
 {
     const auto& d = surfaceSx;
     if (d.size() < 5 || d[0] != 0x00 || d[1] != 0x00 || d[2] != 0x66 || (d[3] != 0x14 && d[3] != 0x15)) return;
-    static const uint8_t serial[7] = { 'M', 'S', 'H', '0', '0', '0', '1' };   // свой серийник (у Link — MSL0001)
+    static const uint8_t serial[7] = { 'M', 'S', 'H', '0', '0', '0', '1' };   // own serial number
     switch (d[4])
     {
         case 0x00:   // device query -> host connection query (serial + challenge)
@@ -590,7 +590,7 @@ void MidiShipPort::rescan()
     juce::String destName, srcName;
     auto dest = findEndpoint (wanted, [] { return MIDIGetNumberOfDestinations(); },
                               [] (ItemCount i) { return MIDIGetDestination (i); }, destName);
-    // Источник ищем по имени найденного выхода (у USB-устройства они называются одинаково).
+    // The source is found by the name of the chosen destination (a USB device uses the same name for both).
     auto src = findEndpoint (dest != 0 ? destName : wanted, [] { return MIDIGetNumberOfSources(); },
                              [] (ItemCount i) { return MIDIGetSource (i); }, srcName);
 

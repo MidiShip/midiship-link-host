@@ -17,9 +17,9 @@ namespace
         return name.startsWithIgnoreCase ("MidiShip Link") || (manufacturer == "MidiShip" && name.containsIgnoreCase ("Link"));
     }
 
-    // VST3 сканируется в отдельном процессе LinkHostScanner (Contents/Resources нашего бандла):
-    // падение чужого плагина роняет помощник, а не DAW. Если запустить помощник нельзя (песочница хоста),
-    // сканируем в своём процессе — тогда защищает только dead man's pedal.
+    // VST3 is scanned in a separate LinkHostScanner process (Contents/Resources of our bundle):
+    // a crashing plug-in takes down the helper, not the DAW. If the helper cannot run (host sandbox),
+    // we scan in our own process; then only the dead man's pedal protects us.
     struct OutOfProcessScanner : juce::KnownPluginList::CustomScanner
     {
         juce::File helper;
@@ -40,7 +40,7 @@ namespace
             for (int waited = 0; cp.isRunning(); waited += 50)
             {
                 if (shouldExit()) { cp.kill(); tmp.deleteFile(); return false; }
-                if (waited > 60000) break;   // завис
+                if (waited > 60000) break;   // hung
                 juce::Thread::sleep (50);
             }
             const bool finished = ! cp.isRunning();
@@ -65,8 +65,8 @@ namespace
 
     juce::File helperFile()
     {
-        if (auto* env = std::getenv ("LINKHOST_SCANNER")) return juce::File (juce::String::fromUTF8 (env));   // тесты
-        // currentExecutableFile в плагине = бинарник бандла (.component/.vst3 Contents/MacOS/...)
+        if (auto* env = std::getenv ("LINKHOST_SCANNER")) return juce::File (juce::String::fromUTF8 (env));   // tests
+        // in a plug-in currentExecutableFile = the bundle binary (.component/.vst3 Contents/MacOS/...)
         const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
         return exe.getParentDirectory().getParentDirectory().getChildFile ("Resources/LinkHostScanner");
     }
@@ -87,7 +87,7 @@ PluginScanner::PluginScanner() : juce::Thread ("MidiShip Link Host VST3 scan")
 {
     juce::addDefaultFormatsToManager (formatManager);
     load();
-    // Прошлое сканирование оборвалось (хост упал на файле): этот файл — в чёрный список
+    // The previous scan was cut short (the host crashed on a file): blacklist that file
     if (pedalFile().existsAsFile())
     {
         juce::PluginDirectoryScanner::applyBlacklistingsFromDeadMansPedal (list, pedalFile());
@@ -165,7 +165,7 @@ juce::Array<juce::PluginDescription> PluginScanner::enumerateAudioUnitInstrument
         p.pluginFormatName = "AudioUnit";
         p.category = "Synth";
         p.isInstrument = true;
-        // тот же формат, что AudioUnitFormatHelpers::createPluginIdentifier в JUCE
+        // same format as AudioUnitFormatHelpers::createPluginIdentifier in JUCE
         p.fileOrIdentifier = "AudioUnit:Synths/" + osTypeToString (d.componentType) + ","
                            + osTypeToString (d.componentSubType) + "," + osTypeToString (d.componentManufacturer);
         p.uniqueId = p.deprecatedUid = ((int) d.componentType) ^ ((int) d.componentSubType) ^ ((int) d.componentManufacturer);
@@ -205,7 +205,7 @@ void PluginScanner::run()
     const auto paths = vst3->getDefaultLocationsToSearch();
     juce::StringArray files;
     for (auto& f : vst3->searchPathsForPlugins (paths, true, false))
-        if (! juce::File (f).getFileName().startsWithIgnoreCase ("MidiShip"))   // не грузим самих себя
+        if (! juce::File (f).getFileName().startsWithIgnoreCase ("MidiShip"))   // never load ourselves
             files.add (f);
 
     auto custom = std::make_unique<OutOfProcessScanner>();

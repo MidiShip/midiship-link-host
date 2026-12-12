@@ -1,8 +1,8 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// MidiShip Link Host — прямое CoreMIDI-соединение с контроллером MidiShip-M.
-// Один общий объект на процесс (SharedResourcePointer): все экземпляры плагина
-// шлют в один и тот же порт и получают входящие CC от фейдеров.
+// MidiShip Link Host — direct CoreMIDI connection to the MidiShip-M controller.
+// One shared object per process (SharedResourcePointer): all plug-in instances
+// send to the same port and receive the incoming fader CCs.
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -19,7 +19,7 @@ public:
     struct Listener
     {
         virtual ~Listener() = default;
-        // Вызывается из потока CoreMIDI. status — полный байт статуса (0xB0 | ch).
+        // Called from the CoreMIDI thread. status = full status byte (0xB0 | ch).
         virtual void midiFromDevice (uint8_t status, uint8_t data1, uint8_t data2) = 0;
         // Complete SysEx from the device, without F0/F7. CoreMIDI thread.
         virtual void sysexFromDevice (const uint8_t*, size_t) {}
@@ -28,7 +28,7 @@ public:
     MidiShipPort();
     ~MidiShipPort();
 
-    // Реалтайм-безопасно: без аллокаций и блокировок. hostTime — mach_absolute_time-единицы, 0 = сейчас.
+    // Real-time safe: no allocations or locks. hostTime in mach_absolute_time units, 0 = now.
     void sendShort (uint8_t status, uint8_t data1, uint8_t data2, uint64_t hostTime);
     void sendCC14 (int channel0, int cc, int value14, bool hiRes, uint64_t hostTime);
 
@@ -38,7 +38,7 @@ public:
     void addListener (Listener*);
     void removeListener (Listener*);
 
-    // Выбор устройства по подстроке имени (по умолчанию "MidiShip-M"). Вызывать из message thread.
+    // Device chosen by name substring (default "MidiShip-M"). Call from the message thread.
     void setPreferredName (const juce::String& name);
     juce::String getPreferredName() const;
     juce::StringArray getDestinationNames() const;
@@ -125,7 +125,7 @@ public:
         return it == aliases.end() ? 0 : it->second;
     }
 
-    // Время
+    // Time
     static uint64_t nowHostTime() noexcept;
     static uint64_t nanosToHostTime (uint64_t ns) noexcept;
     static int64_t  hostTimeToNanos (int64_t ht) noexcept;
@@ -137,9 +137,9 @@ private:
     uint32_t client = 0, outPort = 0, inPort = 0;
     std::atomic<uint32_t> destination { 0 };
     uint32_t connectedSource = 0;
-    int setupError = 0;   // OSStatus создания клиента/портов CoreMIDI (0 = ок)
+    int setupError = 0;   // OSStatus of creating the CoreMIDI client/ports (0 = ok)
 
-    mutable std::mutex lock;                 // имена, список слушателей
+    mutable std::mutex lock;                 // names, listener list
     juce::String preferredName { "MidiShip-M" };
     juce::String connectedName;
     std::vector<Listener*> listeners;

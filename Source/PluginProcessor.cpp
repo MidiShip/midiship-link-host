@@ -4,7 +4,7 @@
 #include "PluginEditor.h"
 
 //==============================================================================
-// Окно вложенного синта (отдельное DocumentWindow, принадлежит процессору, только message thread)
+// Hosted synth window (separate DocumentWindow, owned by the processor, message thread only)
 class SynthWindow : public juce::DocumentWindow
 {
 public:
@@ -15,7 +15,7 @@ public:
         setUsingNativeTitleBar (true);
         setContentOwned (editor, true);
         setResizable (editor->isResizable(), false);
-        setAlwaysOnTop (true);   // окна плагинов в DAW плавают поверх: иначе синт уходит под окно хоста
+        setAlwaysOnTop (true);   // plug-in windows float above the DAW; otherwise the synth hides behind the host window
         centreWithSize (getWidth(), getHeight());
         setVisible (true);
         toFront (true);
@@ -84,7 +84,7 @@ bool LinkHostProcessor::stripNameMatches (const juce::String& strip, const juce:
     return j == a.length();
 }
 
-// Message thread: Logic выделил трек (Mackie-поверхность / скрипт Cubase) -> его экземпляр ведёт MidiShip-M
+// Message thread: a track was selected (Mackie surface / Cubase script) -> its instance drives MidiShip-M
 void LinkHostProcessor::followLogicSelection()
 {
     if (! followTrack.load() || ! followSurface.load()) return;
@@ -157,10 +157,10 @@ LinkHostProcessor::LinkHostProcessor()
     static std::atomic<int> nextId { 1 };
     instanceId = nextId.fetch_add (1);
 
-    // AU (Logic): порт и виртуальная поверхность живут до конца процесса. Иначе при закрытии/открытии проекта
-    // или пересоздании плагина поверхность пропадала и появлялась заново, и Logic каждый раз добавлял
-    // новый Mackie Control в Control Surfaces Setup. AU-бандл Logic не выгружает, так что держать безопасно;
-    // VST3-модуль хост может выгрузить — там общий порт живёт, пока есть экземпляры.
+    // AU (Logic): the port and virtual surface live until the process ends. Otherwise, when a project was
+    // closed/opened or the plug-in recreated, the surface vanished and reappeared and Logic added
+    // another Mackie Control in Control Surfaces Setup each time. Logic never unloads the AU bundle, so this is safe;
+    // a host may unload the VST3 module: there the shared port lives while instances exist.
     if (wrapperType == wrapperType_AudioUnit)
     {
         static auto* keepAlive = new juce::SharedResourcePointer<MidiShipPort>();
@@ -245,7 +245,7 @@ void LinkHostProcessor::setNonRealtime (bool isNonRealtime) noexcept
 }
 
 //==============================================================================
-// Вложенный инструмент
+// Hosted instrument
 juce::String LinkHostProcessor::instrumentName() const
 {
     if (inner != nullptr) return inner->getName();
@@ -255,7 +255,8 @@ juce::String LinkHostProcessor::instrumentName() const
     return {};
 }
 
-void LinkHostProcessor::loadInstrument (const juce::PluginDescription& desc, const juce::MemoryBlock* state)
+void LinkHostProcessor::loadInstrument (const juce::PluginDescription& desc, const juce::MemoryBlock* state,
+                                        bool showWindowWhenLoaded)
 {
     JUCE_ASSERT_MESSAGE_THREAD
     const int gen = ++loadGeneration;
@@ -267,19 +268,20 @@ void LinkHostProcessor::loadInstrument (const juce::PluginDescription& desc, con
 
     auto flag = alive;
     scanner->formatManager.createPluginInstanceAsync (desc, preparedRate, preparedBlock,
-        [this, flag, gen, st, desc] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String& err)
+        [this, flag, gen, st, desc, showWindowWhenLoaded] (std::unique_ptr<juce::AudioPluginInstance> inst, const juce::String& err)
         {
             if (! *flag) return;
             --loadingCount;
-            if (gen != loadGeneration) return;   // пока грузился, выбрали другой
+            if (gen != loadGeneration) return;   // another one was chosen while loading
             if (inst == nullptr)
             {
-                loadError = "Не удалось загрузить " + desc.name + (err.isNotEmpty() ? ": " + err : juce::String());
+                loadError = "Could not load " + desc.name + (err.isNotEmpty() ? ": " + err : juce::String());
                 pendingInnerXml.reset();
                 if (onInstrumentChanged) onInstrumentChanged();
                 return;
             }
             installInner (std::move (inst), st.get());
+            if (showWindowWhenLoaded) showSynthWindow();   // loaded from the menu: open its window right away
         });
 }
 
@@ -288,7 +290,7 @@ void LinkHostProcessor::installInner (std::unique_ptr<juce::AudioPluginInstance>
     const bool reopenWindow = synthWindow != nullptr;
     closeSynthWindow();
 
-    // стерео на основном выходе, если синт согласен; входы (сайдчейн) получают тишину
+    // stereo on the main output if the synth agrees; inputs (side-chain) get silence
     auto layout = inst->getBusesLayout();
     if (! layout.outputBuses.isEmpty())
     {
@@ -373,7 +375,7 @@ void LinkHostProcessor::showSynthWindow()
 void LinkHostProcessor::closeSynthWindow()
 {
     if (synthWindow == nullptr) return;
-    synthWindow->clearContentComponent();   // удаляет редактор синта до самого синта
+    synthWindow->clearContentComponent();   // deletes the synth editor before the synth
     synthWindow.reset();
 }
 
@@ -388,7 +390,7 @@ juce::StringArray LinkHostProcessor::instrumentParamNames() const
 
 std::unique_ptr<juce::XmlElement> LinkHostProcessor::innerToXml()
 {
-    // stateLock держит вызывающий
+    // the caller holds stateLock
     if (inner == nullptr)
         return pendingInnerXml != nullptr ? std::make_unique<juce::XmlElement> (*pendingInnerXml) : nullptr;
     auto e = std::make_unique<juce::XmlElement> ("Instrument");
@@ -400,7 +402,7 @@ std::unique_ptr<juce::XmlElement> LinkHostProcessor::innerToXml()
 }
 
 //==============================================================================
-// Строки маппинга
+// Mapping rows
 void LinkHostProcessor::resolveTargets (bool pullValues)
 {
     JUCE_ASSERT_MESSAGE_THREAD
@@ -428,7 +430,7 @@ void LinkHostProcessor::resolveTargets (bool pullValues)
             if (idx[r] >= 0)
             {
                 ptr[r] = params[idx[r]];
-                // синт мог переименовать параметр (Omnisphere: «Param 0» -> «Level (p1)» после загрузки)
+                // the synth may rename a parameter (Omnisphere: "Param 0" -> "Level (p1)" after loading)
                 pr.rows[r].paramName = ptr[r]->getName (64);
                 pr.rows[r].paramIndex = idx[r];
             }
@@ -477,7 +479,7 @@ void LinkHostProcessor::bindRow (int r, int paramIndex)
     }
     resolveTargets (true);
     ui.presetsChangedExternally();
-    for (auto& v : lastSent14) v = -1;   // моторы встают по новой привязке
+    for (auto& v : lastSent14) v = -1;   // motors follow the new binding
 }
 
 void LinkHostProcessor::setRowSource (int r, int source)
@@ -493,7 +495,7 @@ juce::String LinkHostProcessor::rowParamText (int r) const
     const auto& rr = presets[currentPreset].rows[r];
     const int i = targetIndex[r].load();
     if (i >= 0 && inner != nullptr) return inner->getParameters()[i]->getName (64);
-    if (rr.hasParam()) return rr.paramName + (inner != nullptr ? " (нет)" : "");
+    if (rr.hasParam()) return rr.paramName + (inner != nullptr ? " (missing)" : "");
     return {};
 }
 
@@ -524,11 +526,11 @@ void LinkHostProcessor::startParamLearn (int r)
     learnRow = r;
 }
 
-// Ответ синта на наше значение — эхо, даже если синт его округлил (квантование шага параметра,
-// нормализация диапазона): первый ответ в течение 1 с, отличающийся не больше kQuantTol, запоминается как
-// «как синт хранит наше значение», и дальше сравнение идёт с ним. Иначе через ~200 мс опрос возвращал
-// округлённое значение в Value N, и мотор получал вторую цель на несколько десятков LSB в сторону — пока
-// он ещё доезжал до первой («трррр» при прыжке по таймлайну). Любой поток.
+// The synth's answer to our value is an echo even if the synth rounded it (parameter step quantisation,
+// range normalisation): the first answer within 1 s that differs by no more than kQuantTol is remembered as
+// "how the synth stores our value" and later compared with it. Otherwise ~200 ms later polling returned
+// the rounded value into Value N and the motor got a second target some LSB away while
+// still travelling to the first one (buzzing after a timeline jump). Any thread.
 bool LinkHostProcessor::isSynthEcho (int r, float v, int64_t now) noexcept
 {
     const float pushed = pushedValue[r].load();
@@ -549,13 +551,13 @@ void LinkHostProcessor::pushToSynth (int r, float v)
     {
         pushedValue[r] = v;
         pushedMs[r] = msNow();
-        synthEcho[r] = -1.0f;   // ответ синта на это значение ещё не видели
+        synthEcho[r] = -1.0f;   // the synth's answer to this value not seen yet
         t->setValue (v);
     }
 }
 
 //==============================================================================
-// Слушатель вложенного синта: вызывается с любого потока (GUI синта, аудио, AU-события) — только атомики
+// Hosted synth listener: called from any thread (synth GUI, audio, AU events), atomics only
 void LinkHostProcessor::audioProcessorParameterChanged (juce::AudioProcessor*, int index, float v)
 {
     const auto now = msNow();
@@ -563,14 +565,14 @@ void LinkHostProcessor::audioProcessorParameterChanged (juce::AudioProcessor*, i
     for (int r = 0; r < kNumRows; ++r)
     {
         if (targetIndex[r].load() != index) continue;
-        // своё же значение (или запоздалое эхо, пока мы сами крутим параметр) — не возвращать
+        // our own value (or a late echo while we are moving the parameter): do not send it back
         if (now - pushedMs[r].load() < 150 || isSynthEcho (r, v, now)) { echo = true; continue; }
         synthValue[r] = v;
         synthSeq[r].fetch_add (1);
     }
     if (learnRow.load() >= 0 && ! echo && juce::isPositiveAndBelow (index, kMaxLearnParams))
     {
-        if (now - learnStartMs.load() < kLearnSettleMs) noisyParam[index] = true;   // меняется сам (LFO, метр)
+        if (now - learnStartMs.load() < kLearnSettleMs) noisyParam[index] = true;   // changes by itself (LFO, meter)
         else if (! noisyParam[index].load())
         {
             int expected = -1;
@@ -598,11 +600,11 @@ void LinkHostProcessor::audioProcessorParameterChangeGestureEnd (juce::AudioProc
         if (targetIndex[r].load() == index) { synthGesture[r] = false; synthGestureSeq[r].fetch_add (1); }
 }
 
-// Message thread, 100 Гц: синт -> Value N (-> мотор через processBlock)
+// Message thread, 100 Hz: synth -> Value N (-> motor via processBlock)
 void LinkHostProcessor::syncFromSynth()
 {
     const auto now = msNow();
-    // опрос привязанных параметров (для синтов, которые не сообщают об изменениях): 20 мс, только getValue()
+    // poll bound parameters (for synths that do not report changes): 20 ms, getValue() only
     const bool poll = resyncAll.exchange (false) || now - lastPollMs >= 20;
     if (poll) lastPollMs = now;
 
@@ -611,7 +613,7 @@ void LinkHostProcessor::syncFromSynth()
         const int src = presets[currentPreset].rows[r].source;
         const bool handHeld = rowUiGesture[r] || (src >= 0 && (slotTouched[src].load() || uiGesture[src]));
 
-        // жест в окне синта -> жест Value N (Touch/Latch пишут автоматизацию)
+        // gesture in the synth window -> gesture on Value N (Touch/Latch write automation)
         const auto gseq = synthGestureSeq[r].load();
         if (gseq != seenSynthGestureSeq[r])
         {
@@ -626,18 +628,18 @@ void LinkHostProcessor::syncFromSynth()
         if (seq != seenSynthSeq[r]) { seenSynthSeq[r] = seq; v = synthValue[r].load(); }
         else if (poll && targetIndex[r].load() >= 0 && now - pushedMs[r].load() > 150)
         {
-            // синт не сообщил (пресет синта, некоторые VST3): сверяем значение сами
+            // the synth did not report it (synth preset, some VST3): compare the value ourselves
             if (auto* t = target[r])
             {
                 const float cur = t->getValue();
                 if (! isSynthEcho (r, cur, now)) v = cur;
             }
         }
-        if (v < 0.0f || handHeld) continue;   // рука на фейдере главнее
+        if (v < 0.0f || handHeld) continue;   // a hand on the fader wins
 
-        // аудио-поток не отправит это значение обратно в синт. pushedMs НЕ трогаем: это значение пришло ОТ синта,
-        // эха от него не будет. Раньше здесь ставилось pushedMs = now, и следующие 150 мс поворота ручки синта
-        // считались «эхом» и выбрасывались — фейдеры шли рывками раз в 150–200 мс.
+        // the audio thread will not send this value back to the synth. Do NOT set pushedMs: the value came FROM the synth,
+        // there will be no echo of it. Setting pushedMs = now here made the next 150 ms of synth knob movement
+        // count as "echo" and get dropped, so the faders moved in steps every 150-200 ms.
         pushedValue[r] = v;
         synthEcho[r] = -1.0f;
         if (std::abs (values[r]->get() - v) > 1.0e-5f)
@@ -647,7 +649,7 @@ void LinkHostProcessor::syncFromSynth()
         }
     }
 
-    // Value N -> синт, если хост не вызывает processBlock (транспорт стоит, трек не активен)
+    // Value N -> synth when the host does not call processBlock (transport stopped, track inactive)
     if (now - lastAudioMs.load() > 100)
     {
         const juce::SpinLock::ScopedLockType il (innerLock);
@@ -734,7 +736,7 @@ void LinkHostProcessor::applyPreset (bool)
     for (int i = 0; i < kNumFaders; ++i) activeCC[i] = juce::jlimit (0, 127, p.faderCC[i]);
     activeCC[kEncSlot] = juce::jlimit (0, 127, p.encCC);
     activeCh = juce::jlimit (0, 15, p.channel);
-    // у Host пресет меняет и привязки к параметрам синта: значения берутся из синта, моторы встают по ним
+    // a preset also changes the synth parameter bindings: values come from the synth, motors follow them
     resolveTargets (true);
     presetSeq.fetch_add (1);
     ui.presetsChangedExternally();
@@ -748,7 +750,7 @@ void LinkHostProcessor::applyPresetFromUser (bool allPresets)
 }
 
 //==============================================================================
-// SysEx в MidiShip-M: F0 7D 4D 53 <cmd> <args> F7 (SYSEX.md)
+// SysEx to MidiShip-M: F0 7D 4D 53 <cmd> <args> F7 (SYSEX.md)
 void LinkHostProcessor::sendDeviceCommand (std::initializer_list<uint8_t> cmdAndArgs)
 {
     std::vector<uint8_t> m { 0x7D, 0x4D, 0x53 };
@@ -771,7 +773,7 @@ void LinkHostProcessor::syncToDevice()
     if (conn && ! wasConnected)
     {
         sendDeviceCommand ({ 0x07 });   // IDENTITY_REQ
-        sendDeviceCommand ({ 0x06 });   // DUMP_REQUEST: прибор — главный
+        sendDeviceCommand ({ 0x06 });   // DUMP_REQUEST: the device is the master
     }
     wasConnected = conn;
 
@@ -933,7 +935,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
     lastAudioMs = msNow();
     audio.clear();
 
-    // --- момент, к которому относится буфер ---
+    // --- the moment this buffer refers to ---
     const uint64_t now = MidiShipPort::nowHostTime();
     uint64_t when = now;
     bool haveHost = false;
@@ -971,7 +973,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
             if (m.getMessage().getRawDataSize() == 3)
                 learnFeed (m.getMessage().getRawData()[0], m.getMessage().getRawData()[1], m.getMessage().getRawData()[2]);
 
-    // --- Follow selected track: живой MIDI с прибора на входе этого трека = он главный ---
+    // --- Follow selected track: live MIDI from the device on this track's input = this track drives ---
     const bool follow = followTrack.load();
     if (follow)
     {
@@ -1004,7 +1006,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         wasDriving = driving;
     }
 
-    // --- вход трека: ноты касания 104-107 и CC фейдеров/энкодера в синт не пускаем ---
+    // --- track input: touch notes 104-107 and fader/encoder CCs do not reach the synth ---
     auto& out = scratch;
     out.clear();
     for (const auto m : midi)
@@ -1031,7 +1033,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         if (! drop) out.addEvent (msg, m.samplePosition);
     }
 
-    // --- смена пресета / Send All CC ---
+    // --- preset change / Send All CC ---
     const auto pseq = presetSeq.load();
     const bool presetChanged = pseq != seenPresetSeq;
     seenPresetSeq = pseq;
@@ -1039,13 +1041,13 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
     const bool sendAll = aseq != seenSendAllSeq;
     seenSendAllSeq = aseq;
 
-    // --- значения слотов -> мотор MidiShip-M (и CC в синт для слотов без параметра) ---
+    // --- slot values -> MidiShip-M motor (and CC to the synth for slots without a parameter) ---
     const double nowMs = juce::Time::getMillisecondCounterHiRes();
     const int refresh = refreshMs.load();
     const bool thru = thruToInstrument.load();
     const bool editing = ui.mode == ShipUi::Mode::edit;
 
-    bool encAutoSent = false;   // энкодер ушёл прибору не от руки — вернуть экран прибора на фейдеры
+    bool encAutoSent = false;   // the encoder was sent to the device not by hand: bring the device screen back to the faders
     for (int i = 0; i < kNumSlots; ++i)
     {
         const bool fader = i < kNumFaders;
@@ -1059,7 +1061,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         const int v14 = juce::roundToInt (norm * 16383.0f);
 
         if (presetChanged && fader) lastSent14[i] = -1;
-        if (lastSent14[i] < 0) motorSent14[i] = -1;   // новый пресет = новые параметры: моторы встают по ним
+        if (lastSent14[i] < 0) motorSent14[i] = -1;   // new preset = new parameters: motors follow them
 
         const bool initial = lastSent14[i] < 0;
         const bool changed = initial || (hi || dhi ? v14 != lastSent14[i] : (v14 >> 7) != (lastSent14[i] >> 7));
@@ -1073,22 +1075,22 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
             if (! isEcho) echoValue14[i] = -1;
             const bool encInitial = ! fader && initial;
             const char why = sendAll ? 'S' : initial ? 'I' : (r >= 0 && valueFromSynth[r].exchange (false)) ? 'F' : 'A';
-            // мелкая поправка от синта, пока мотор ещё едет после большого скачка: не дёргать цель,
-            // отправить один раз, когда он доедет (kSettleMs)
+            // small correction from the synth while the motor still travels after a big jump: do not move the target,
+            // send it once the motor has arrived (kSettleMs)
             const bool settling = fader && why == 'F' && motorSent14[i] >= 0
                                && std::abs (v14 - motorSent14[i]) < 256 && nowMs - motorBigMs[i] < kSettleMs;
             if (settling)
                 motorPending[i] = true;
-            // энкодер во время Play (автоматизация/синт): прибору не шлём — прошивка на каждый CC энкодера
-            // переключает экран на энкодер, и он метался с фейдерами. Синт и наш GUI обновляются как обычно.
+            // encoder during Play (automation/synth): not sent to the device; the firmware switches the screen to the encoder
+            // on every encoder CC and it flipped back and forth. The synth and our GUI update as usual.
             else if (! fader && playing && ! sendAll && ! uiGesture[i])
                 encHeldWhilePlaying = true;
             else if (driving && ! touched && ! isEcho && ! fromHwRecently && ! encInitial)
             {
                 sendToMotor (i, dch0, dcc, v14, norm, dhi, when, why);
                 if (! fader && ! uiGesture[i]) encAutoSent = true;
-                // «большой скачок» — только прыжок/автоматизация/старт, не поворот ручки синта (иначе быстрый поворот
-                // включал отложенную доводку и мотор ждал 400 мс)
+                // "big jump" = only jump/automation/start, not a synth knob turn (otherwise a fast turn
+                // enabled the deferred settle and the motor waited 400 ms)
                 if (why != 'F' && (motorSent14[i] < 0 || std::abs (v14 - motorSent14[i]) > 1024)) motorBigMs[i] = nowMs;
                 motorSent14[i] = v14;
                 motorPending[i] = false;
@@ -1101,7 +1103,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
             lastSent14[i] = v14;
             lastSendMs[i] = nowMs;
         }
-        else if (! fader && encHeldWhilePlaying && ! playing)   // стоп: текущее значение энкодера — один раз
+        else if (! fader && encHeldWhilePlaying && ! playing)   // stop: send the current encoder value once
         {
             encHeldWhilePlaying = false;
             if (driving && ! touched) { sendToMotor (i, dch0, dcc, v14, norm, dhi, when, 'P'); motorSent14[i] = v14; encAutoSent = true; }
@@ -1123,9 +1125,9 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         }
     }
 
-    // Прошивка показывает страницу последнего пришедшего CC (энкодер или фейдеры). Значение энкодера от
-    // автоматизации/синта/прыжка обновляем на приборе тихо: следом повторяем уже стоящее значение одного фейдера
-    // (цель мотора та же — он не двигается), и экран прибора остаётся на фейдерах.
+    // The firmware shows the page of the last CC it received (encoder or faders). An encoder value from
+    // automation/synth/jump is updated on the device quietly: right after it we repeat the current value of one fader
+    // (same motor target, it does not move), so the device screen stays on the faders.
     if (encAutoSent && driving)
         for (int f = 0; f < kNumFaders; ++f)
             if (motorSent14[f] >= 0 && ! slotTouched[f].load())
@@ -1136,11 +1138,11 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 break;
             }
 
-    // --- вложенный синт ---
+    // --- hosted synth ---
     const juce::SpinLock::ScopedTryLockType tl (innerLock);
     if (tl.isLocked() && inner != nullptr)
     {
-        // Value N (автоматизация хоста / фейдер / наш GUI) -> параметр синта
+        // Value N (host automation / fader / our GUI) -> synth parameter
         for (int r = 0; r < kNumRows; ++r)
             if (target[r] != nullptr)
             {
@@ -1174,11 +1176,11 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         }
     }
 
-    midi.clear();   // инструмент MIDI не выдаёт
+    midi.clear();   // an instrument outputs no MIDI
 }
 
 //==============================================================================
-// Поток CoreMIDI
+// CoreMIDI thread
 void LinkHostProcessor::midiFromDevice (uint8_t status, uint8_t d1, uint8_t d2)
 {
     if (isolatedForTest.load()) return;
@@ -1188,7 +1190,7 @@ void LinkHostProcessor::midiFromDevice (uint8_t status, uint8_t d1, uint8_t d2)
     if (learnSlot.load() >= 0)
         learnFeed (status, d1, d2);
 
-    // Касание: Note On 104 + фейдер, 127 = коснулись, 0 = отпустили (прошивка 1.5.5+, CC + Read CC)
+    // Touch: Note On 104 + fader, 127 = touched, 0 = released (firmware 1.5.5+, CC + Read CC)
     if ((type == 0x90 || type == 0x80) && d1 >= 0x68 && d1 < 0x68 + kNumFaders)
     {
         const bool held = (type == 0x90 && d2 > 0);
@@ -1296,7 +1298,7 @@ void LinkHostProcessor::learnFinish()
     applyPresetFromUser();
 }
 
-// Message thread, 100 Гц: жесты Touch/Latch, значения с прибора -> Value N, синт -> Value N, панель.
+// Message thread, 100 Hz: Touch/Latch gestures, device values -> Value N, synth -> Value N, panel.
 void LinkHostProcessor::timerCallback()
 {
     const auto nowMs = msNow();
@@ -1304,7 +1306,7 @@ void LinkHostProcessor::timerCallback()
     if (learnSlot.load() >= 0 && learnStage.load() == 1)
         learnFinish();
 
-    // Learn param: ручка синта пошевелилась
+    // Learn param: a synth knob moved
     if (learnRow.load() >= 0)
     {
         const int p = learnParam.exchange (-1);
@@ -1316,7 +1318,7 @@ void LinkHostProcessor::timerCallback()
     }
 
     if (paramInfoDirty.exchange (false) && inner != nullptr)
-        resolveTargets (false);   // имена параметров синта обновились
+        resolveTargets (false);   // synth parameter names changed
 
     if (latencyDirty.exchange (false) && inner != nullptr)
     {
@@ -1394,7 +1396,7 @@ void LinkHostProcessor::timerCallback()
     }
 
     syncFromSynth();
-    if (debugEnabled() && ! isolatedForTest.load())   // тест читает журнал сам
+    if (debugEnabled() && ! isolatedForTest.load())   // the test reads the log itself
     {
         std::vector<MotorEvent> ev;
         drainMotorLog (ev);
@@ -1506,7 +1508,7 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
                 const int k = x->getIntAttribute ("index", -1);
                 if (k < 0 || k >= kNumRows) continue;
                 auto& rr = p.rows[k];
-                rr.source = Preset::defaultSource (k);   // строка N всегда = фейдер N / энкодер
+                rr.source = Preset::defaultSource (k);   // row N is always fader N / encoder
                 rr.paramId = x->getStringAttribute ("id");
                 rr.paramIndex = x->getIntAttribute ("param", -1);
                 rr.paramName = x->getStringAttribute ("name");
@@ -1519,7 +1521,7 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
                 values[i]->setValueNotifyingHost ((float) e->getDoubleAttribute ("v", 0.0));
         }
 
-        // Синт: создаём экземпляр на message thread (AU этого требует), state — после создания
+        // Synth: create the instance on the message thread (AU requires it), apply the state after creation
         if (auto* inst = r.getChildByName ("Instrument"))
         {
             juce::PluginDescription desc;
@@ -1555,7 +1557,7 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
     else
     {
         {
-            // пока состояние не применено, getStateInformation отдаёт его как есть
+            // until the state is applied, getStateInformation returns it as is
             const juce::ScopedLock sl (stateLock);
             if (auto* inst = xml->getChildByName ("Instrument"))
                 pendingInnerXml = std::make_unique<juce::XmlElement> (*inst);

@@ -10,7 +10,7 @@ and binds its parameters **directly** to the four motorized faders and the encod
   (Touch/Latch work through the controller's touch notes).
 * Synth knob, synth automation or synth preset → the motorized fader follows.
 
-Русская версия: [README.ru.md](README.ru.md) · User guide (RU): [docs/USER_GUIDE.pdf](docs/USER_GUIDE.pdf)
+User guide (PDF): [docs/USER_GUIDE.pdf](docs/USER_GUIDE.pdf) · Русская версия: [docs/ru/README.ru.md](docs/ru/README.ru.md)
 
 ## Features
 * Load any AU instrument (listed instantly) or VST3 instrument (scanned once, each file in a separate helper
@@ -18,9 +18,10 @@ and binds its parameters **directly** to the four motorized faders and the encod
 * The window is the controller itself; **everything is on right-click**:
   * on a fader / the encoder: *Bind synth parameter…* (searchable list), *Learn* (move a knob in the synth
     window), *Unbind*, *Learn CC*, *CC number*;
-  * elsewhere: *Load / Replace instrument* (by manufacturer), *Show synth window*, *Unload*, *Preset 1–10*,
-    *Screen labels* (synth parameter name or CC number), *Settings* (MIDI port, 14-bit CC,
-    send offset, release timeout, resend, follow selected track, Wi-Fi address).
+  * elsewhere: *Load instrument* / *Replace instrument* (by manufacturer; the instrument window opens as soon as
+    it has loaded), *Show instrument window*, *Unload instrument*, *Preset 1–10*, *Screen labels*
+    (synth parameter name or CC number), *Settings* (MIDI port, Learn CC, Edit CC, Send All CC, send offset,
+    release timeout, resend, follow selected track, Wi-Fi address).
 * The OLED shows the preset, the loaded synth's name and, under each fader, the bound parameter name or CC number.
   A control waiting for Learn blinks.
 * 10 presets, each with its own bindings; encoder click switches presets and the motors jump to the new values.
@@ -49,7 +50,8 @@ xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.0.pkg
 ## DAW setup
 ### Logic Pro
 1. Software Instrument track → AU Instruments → MidiShip → **MidiShip Link Host**.
-2. Right-click the controller → *Load instrument* → pick a synth; right-click a fader → *Bind synth parameter…*.
+2. Right-click the controller → *Load instrument* → pick a synth (its window opens); right-click a fader →
+   *Bind synth parameter…*.
 3. Automation lanes: **Fader 1…4, Encoder**; use Touch or Latch.
 4. Follow selected track: Logic installs a Mackie Control surface on the port
    **MidiShip Link Host Surface** (Control Surfaces → Setup). Keep only one.

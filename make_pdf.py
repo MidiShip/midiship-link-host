@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 MidiShip
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# README.ru.md -> docs/USER_GUIDE.pdf (Google Chrome headless). Простой разбор Markdown: заголовки, списки, код, жирный, картинки.
+# Markdown -> PDF via Google Chrome headless. Simple Markdown: headings, lists, code, bold, images.
+# Usage: make_pdf.py [src.md] [out.pdf] [lang] [subtitle]   (default: README.md -> docs/USER_GUIDE.pdf, English)
 import html, re, subprocess, sys, os, base64
 
 here = os.path.dirname(os.path.abspath(__file__))
-src = open(os.path.join(here, "README.ru.md"), encoding="utf-8").read()
+args = sys.argv[1:] + [None] * 4
+SRC = args[0] or "README.md"
+OUT = args[1] or os.path.join("docs", "USER_GUIDE.pdf")
+LANG = args[2] or "en"
+SUBTITLE = args[3] or "User guide"
+src = open(os.path.join(here, SRC), encoding="utf-8").read()
 
 def img_data(path):
-    p = os.path.join(here, path)
+    p = os.path.join(here, re.sub(r"^(\.\./)+", "", path))   # paths relative to the repository root
     return "data:image/png;base64," + base64.b64encode(open(p, "rb").read()).decode() if os.path.exists(p) else path
 
 def inline(t):
@@ -50,7 +56,7 @@ for line in src.splitlines():
 flush(); close_lists()
 
 logo = img_data("logo.png")
-doc = f"""<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>MidiShip Link Host</title><style>
+doc = f"""<!DOCTYPE html><html lang="{LANG}"><head><meta charset="utf-8"><title>MidiShip Link Host</title><style>
 @page {{ size: A4; margin: 16mm 15mm; }}
 body {{ font: 10.5pt -apple-system, "Helvetica Neue", sans-serif; color: #1b1b1d; line-height: 1.45; }}
 .cover {{ display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 10px; }}
@@ -61,13 +67,13 @@ code {{ font: 9pt Menlo, monospace; background: #f1f1f3; padding: 0 3px; border-
 pre {{ font: 9pt Menlo, monospace; background: #f1f1f3; padding: 8px; border-radius: 4px; white-space: pre-wrap; }}
 img.shot {{ float: right; width: 150px; margin: 0 0 8px 14px; border-radius: 6px; }}
 li {{ margin: 2px 0; }}
-</style></head><body><div class="cover"><img src="{logo}"><div><h1>MidiShip Link Host</h1>Руководство пользователя · версия 1.0.0</div></div>
+</style></head><body><div class="cover"><img src="{logo}"><div><h1>MidiShip Link Host</h1>{SUBTITLE}</div></div>
 {"".join(out).replace("<h1>MidiShip Link Host</h1>", "", 1)}</body></html>"""
 htmlpath = os.path.join(here, "build", "USER_GUIDE.html")
 os.makedirs(os.path.dirname(htmlpath), exist_ok=True)
 open(htmlpath, "w", encoding="utf-8").write(doc)
 chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-                "--print-to-pdf=" + os.path.join(here, "docs", "USER_GUIDE.pdf"), "file://" + htmlpath],
+                "--print-to-pdf=" + os.path.join(here, OUT), "file://" + htmlpath],
                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-print("USER_GUIDE.pdf")
+print(OUT)

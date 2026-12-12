@@ -1,9 +1,9 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// LinkHostScanner — помощник сканирования VST3 в отдельном процессе.
-// MidiShip Link Host запускает его на каждый файл: LinkHostScanner <plugin.vst3> <out.xml>.
-// Если чужой плагин падает при сканировании, падает только помощник — DAW продолжает работать,
-// а файл попадает в чёрный список. Лежит в Contents/Resources бандла плагина.
+// LinkHostScanner: VST3 scan helper in a separate process.
+// MidiShip Link Host runs it for each file: LinkHostScanner <plugin.vst3> <out.xml>.
+// If a third-party plug-in crashes while scanning, only the helper crashes; the DAW keeps running
+// and the file goes to the blacklist. Lives in Contents/Resources of the plug-in bundle.
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
 
 int main (int argc, char** argv)

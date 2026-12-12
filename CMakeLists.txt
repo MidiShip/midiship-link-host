@@ -17,7 +17,7 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(JUCE)
 
-# MidiShip Link Host: плагин-инструмент, внутри которого загружается AU/VST3-синт
+# MidiShip Link Host: instrument plug-in that hosts an AU/VST3 synth
 juce_add_plugin(MidiShipLinkHost
     COMPANY_NAME "MidiShip"
     BUNDLE_ID "com.midiship.linkhost"
@@ -43,7 +43,7 @@ target_sources(MidiShipLinkHost PRIVATE
     Source/PluginScanner.mm
     Source/ReaperHost.cpp)
 
-# интерфейсы VST3 SDK (расширение REAPER в ReaperHost.cpp)
+# VST3 SDK interfaces (REAPER extension in ReaperHost.cpp)
 target_include_directories(MidiShipLinkHost PRIVATE
     ${JUCE_SOURCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK)
 
@@ -73,7 +73,7 @@ target_link_libraries(MidiShipLinkHost
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
-# Автотест (не плагин): процессор Link Host + Apple DLSMusicDevice внутри.
+# Console test (not a plug-in): Link Host processor + Apple DLSMusicDevice inside.
 #   cmake --build build --config Release --target LinkHostTest && build/LinkHostTest_artefacts/Release/LinkHostTest
 juce_add_console_app(LinkHostTest PRODUCT_NAME "LinkHostTest")
 target_sources(LinkHostTest PRIVATE
@@ -101,7 +101,7 @@ target_link_libraries(LinkHostTest PRIVATE
     "-framework AudioToolbox"
     juce::juce_recommended_config_flags)
 
-# Помощник сканирования VST3 в отдельном процессе (кладётся в Contents/Resources плагина скриптом build.sh)
+# VST3 scan helper in a separate process (build.sh puts it into the plug-in's Contents/Resources)
 juce_add_console_app(LinkHostScanner PRODUCT_NAME "LinkHostScanner")
 target_sources(LinkHostScanner PRIVATE Source/ScannerMain.cpp)
 target_compile_definitions(LinkHostScanner PRIVATE

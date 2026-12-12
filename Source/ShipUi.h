@@ -66,9 +66,9 @@ private:
     void drawConfirm (bool all);
     void drawTextScreen (std::function<void()> draw, int ms, std::function<void()> then);
     void drawSynthLine();
-    void drawLabel (int slot, bool invert);      // имя параметра синта под фейдером/энкодером
-    juce::String synthLine() const;              // строка под пресетом: синт / загрузка / Learn
-    int  blinkSlot() const;                      // элемент, ждущий Learn (мигает), иначе -1
+    void drawLabel (int slot, bool invert);      // synth parameter name under a fader/the encoder
+    juce::String synthLine() const;              // line under the preset: synth / loading / Learn
+    int  blinkSlot() const;                      // control waiting for Learn (blinks), else -1
 
     // --- actions ---
     void presetChange (bool btnPress, bool dir);
