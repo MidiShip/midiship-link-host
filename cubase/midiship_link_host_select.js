@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // MidiShip Link Host Select — MIDI Remote script for Cubase.
 // Talks to the MidiShip Link Host plug-in over the IAC bus "MidiShip Host Select":
-//   selected track name:  F0 7D 4D 53 50 <name, 7-bit ASCII> F7
+//   selected track:       F0 7D 4D 53 50 <name, 7-bit ASCII> 00 <r hi> <r lo> <g hi> <g lo> <b hi> <b lo> F7
+//                         (colour as 4-bit nibbles; tells apart tracks with the same name)
 //      -> the plug-in on that track drives MidiShip-M
 //   Quick Control value:  F0 7D 4D 53 51 <k 0..4> <hi> <lo> F7   (14 bit)
 //      -> the selected track's Quick Controls 1-4 = faders 1-4, 5 = encoder:
@@ -35,6 +36,8 @@ var page = driver.mMapping.makePage('Selected track')
 var selectedTrack = page.mHostAccess.mTrackSelection.mMixerChannel
 
 var lastTitle = null
+var lastColour = -1        // 0xRRGGBB of the selected track, -1 = unknown
+var sendSelAt = 0          // selection changed: send name + colour together on the next idle
 var assigned = []          // Quick Control k has a parameter on this track
 var value = []             // last host value 0..1
 var resendAt = 0           // after a selection: send all values again once the plug-in has switched
@@ -46,6 +49,10 @@ function sendTitle(activeDevice, title) {
     for (var i = 0; i < s.length && i < 120; ++i) {
         var c = s.charCodeAt(i)
         msg.push(c >= 32 && c < 127 ? c : 0x3F)   // non-ASCII -> '?' (the plug-in sees the same)
+    }
+    if (lastColour >= 0) {
+        msg.push(0x00)
+        for (var sh = 20; sh >= 0; sh -= 4) msg.push((lastColour >> sh) & 0x0F)
     }
     msg.push(0xF7)
     midiOutput.sendMidi(activeDevice, msg)
@@ -71,15 +78,32 @@ function bindSlot(k) {
 }
 for (var k = 0; k < SLOTS; ++k) bindSlot(k)
 
-selectedTrack.mOnTitleChange = function (activeDevice, activeMapping, title) {
-    lastTitle = title
-    sendTitle(activeDevice, title)
+// Selecting a track fires the title and/or colour callback (only what changed), so both just mark
+// the selection; name + colour go out together on the next idle tick, and once more 250 ms later
+// in case the plug-in on that track was still busy.
+function selectionChanged() {
+    sendSelAt = Date.now() + 30
     resendAt = Date.now() + 400
 }
 
+selectedTrack.mOnTitleChange = function (activeDevice, activeMapping, title) {
+    lastTitle = title
+    selectionChanged()
+}
+
+selectedTrack.mOnColorChange = function (activeDevice, activeMapping, r, g, b, a, isActive) {
+    lastColour = (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255)
+    selectionChanged()
+}
+
 page.mOnIdle = function (activeDevice) {
+    if (sendSelAt !== 0 && Date.now() >= sendSelAt && lastTitle !== null) {
+        sendSelAt = 0
+        sendTitle(activeDevice, lastTitle)
+    }
     if (resendAt !== 0 && Date.now() >= resendAt) {
         resendAt = 0
+        if (lastTitle !== null) sendTitle(activeDevice, lastTitle)
         for (var k = 0; k < SLOTS; ++k) sendValue(activeDevice, k)
     }
 }

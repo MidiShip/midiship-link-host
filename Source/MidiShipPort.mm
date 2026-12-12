@@ -648,9 +648,18 @@ void MidiShipPort::handleSelectWords (const uint32_t* words, uint32_t count)
         }
         if (d.size() >= 4 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x50)   // SELECTED_TRACK
         {
+            // <name 7-bit ASCII> [00 r_hi r_lo g_hi g_lo b_hi b_lo] — colour (nibbles) is optional
             juce::String name;
-            for (size_t k = 4; k < d.size(); ++k)
+            size_t k = 4;
+            for (; k < d.size() && d[k] != 0; ++k)
                 name += juce::String::charToString ((juce::juce_wchar) (d[k] >= 32 ? d[k] : ' '));
+            int rgb = -1;
+            if (k < d.size() && d.size() - k - 1 >= 6)
+            {
+                rgb = 0;
+                for (size_t q = 0; q < 6; ++q) rgb = (rgb << 4) | (d[k + 1 + q] & 0x0F);
+            }
+            selectedColour = rgb;
             {
                 std::lock_guard<std::mutex> g (lock);
                 selectedFullName = name.trim();

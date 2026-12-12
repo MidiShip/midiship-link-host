@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <mutex>
 #include <vector>
+#include <tuple>
 #include <map>
 
 class MidiShipPort
@@ -91,6 +92,25 @@ public:
         std::lock_guard<std::mutex> g (lock);
         if (name.isEmpty()) trackNames.erase ((uintptr_t) who); else trackNames[(uintptr_t) who] = name;
     }
+    void setTrackColour (const void* who, int rgb)      // -1 = unknown
+    {
+        std::lock_guard<std::mutex> g (lock);
+        if (rgb < 0) trackColours.erase ((uintptr_t) who); else trackColours[(uintptr_t) who] = rgb;
+    }
+    // All instances with their track name and colour (-1 = unknown)
+    std::vector<std::tuple<uintptr_t, juce::String, int>> getTracks() const
+    {
+        std::lock_guard<std::mutex> g (lock);
+        std::vector<std::tuple<uintptr_t, juce::String, int>> v;
+        for (auto& kv : trackNames)
+        {
+            const auto c = trackColours.find (kv.first);
+            v.emplace_back (kv.first, kv.second, c != trackColours.end() ? c->second : -1);
+        }
+        return v;
+    }
+    bool isFullNameSelection() const { return haveFullName.load(); }   // Cubase script: exact names
+    int getSelectedColour() const { return selectedColour.load(); }   // from the Cubase script, -1 = unknown
     juce::StringArray getTrackNames() const
     {
         std::lock_guard<std::mutex> g (lock);
@@ -148,6 +168,8 @@ private:
     std::atomic<bool> surfaceConnected { false };
     std::map<juce::String, uintptr_t> aliases;
     std::map<uintptr_t, juce::String> trackNames;
+    std::map<uintptr_t, int> trackColours;
+    std::atomic<int> selectedColour { -1 };
 
     juce::WeakReference<MidiShipPort> selfRef;
 

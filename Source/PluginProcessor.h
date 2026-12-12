@@ -181,6 +181,7 @@ public:
     bool (*reaperIsTrackSelected) (void*) = nullptr;
     bool reaperWasSelected = false;
     bool followReaperSelection();
+    static juce::String normName (const juce::String&);
     static bool stripNameMatches (const juce::String& strip, const juce::String& track);
     std::atomic<bool>  deviceSendsTouch { false };
     std::atomic<int>   devCC[kNumFaders];
@@ -336,6 +337,7 @@ private:
     {
         trackName = p.name.value_or (juce::String());
         port->setTrackName (this, trackName);
+        port->setTrackColour (this, p.colourARGB.has_value() ? (int) (*p.colourARGB & 0xFFFFFF) : -1);
     }
     void debugText (const juce::String&);
 

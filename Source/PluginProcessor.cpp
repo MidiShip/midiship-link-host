@@ -66,15 +66,16 @@ void LinkHostProcessor::debugText ([[maybe_unused]] const juce::String& s)
    #endif
 }
 
+juce::String LinkHostProcessor::normName (const juce::String& s)
+{
+    juce::String r;
+    for (auto ch : s) if (ch < 128 && juce::CharacterFunctions::isLetterOrDigit (ch)) r += juce::CharacterFunctions::toLowerCase (ch);
+    return r;
+}
+
 bool LinkHostProcessor::stripNameMatches (const juce::String& strip, const juce::String& track)
 {
-    auto norm = [] (const juce::String& s)
-    {
-        juce::String r;
-        for (auto ch : s) if (ch < 128 && juce::CharacterFunctions::isLetterOrDigit (ch)) r += juce::CharacterFunctions::toLowerCase (ch);
-        return r;
-    };
-    const auto a = norm (strip), b = norm (track);
+    const auto a = normName (strip), b = normName (track);
     if (a.isEmpty() || b.isEmpty()) return false;
     if (a == b || b.startsWith (a)) return true;
     if (a.length() < 3 || a[0] != b[0]) return false;
@@ -108,13 +109,45 @@ void LinkHostProcessor::followLogicSelection()
     if (seq == seenSurfaceSeq) return;
     seenSurfaceSeq = seq;
     const auto strip = port->getSelectedStripName();
-    bool anyNameMatches = false;
-    for (auto& n : port->getTrackNames()) anyNameMatches = anyNameMatches || stripNameMatches (strip, n);
-    const bool match = strip.isNotEmpty()
-                    && (anyNameMatches ? stripNameMatches (strip, trackName)
-                                       : port->aliasOwner (strip) == (uintptr_t) this);
+    bool match = false;
+    // 1) exact track name (Cubase sends the full name). Several tracks with the same name: the track
+    //    colour decides; if it can't, keep the current owner (no flip-flopping between instances).
+    std::vector<std::pair<uintptr_t, int>> exact;
+    for (auto& [who, name, rgb] : port->getTracks())
+        if (strip.isNotEmpty() && normName (name) == normName (strip)) exact.emplace_back (who, rgb);
+    if (exact.size() == 1)
+        match = exact[0].first == (uintptr_t) this;
+    else if (exact.size() > 1)
+    {
+        const int sel = port->getSelectedColour();
+        auto dist = [sel] (int c)
+        {
+            if (sel < 0 || c < 0) return 1 << 30;
+            int d = 0;
+            for (int sh : { 16, 8, 0 }) d += std::abs (((sel >> sh) & 0xFF) - ((c >> sh) & 0xFF));
+            return d;
+        };
+        uintptr_t best = 0; int bestD = 1 << 30; bool tie = false;
+        for (auto& [who, rgb] : exact)
+        {
+            const int d = dist (rgb);
+            if (d < bestD) { bestD = d; best = who; tie = false; }
+            else if (d == bestD) tie = true;
+        }
+        match = ! tie && bestD < 48 && best == (uintptr_t) this;
+    }
+    else if (! port->isFullNameSelection())   // Cubase: a track without Link Host — keep the current owner
+    {
+        // 2) Logic's Mackie strip names are shortened: prefix / abbreviation match, else a learned alias
+        bool anyNameMatches = false;
+        for (auto& n : port->getTrackNames()) anyNameMatches = anyNameMatches || stripNameMatches (strip, n);
+        match = strip.isNotEmpty()
+             && (anyNameMatches ? stripNameMatches (strip, trackName)
+                                : port->aliasOwner (strip) == (uintptr_t) this);
+    }
     if (match) port->claimOwner (this);
-    debugText ("SURF selected \"" + strip + "\" track \"" + trackName + "\" " + (match ? "MATCH" : "no match"));
+    debugText ("SURF selected \"" + strip + "\" colour " + juce::String::toHexString (port->getSelectedColour())
+               + " track \"" + trackName + "\" exact " + juce::String ((int) exact.size()) + " " + (match ? "MATCH" : "no match"));
 }
 
 //==============================================================================
