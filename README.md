@@ -10,7 +10,7 @@ and binds its parameters **directly** to the four motorized faders and the encod
   (Touch/Latch work through the controller's touch notes).
 * Synth knob, synth automation or synth preset → the motorized fader follows.
 
-User guide: [English (PDF)](docs/USER_GUIDE.pdf) · [Русский (PDF)](docs/ru/USER_GUIDE.ru.pdf) · [Русская версия README](docs/ru/README.ru.md)
+Русская версия: [README.ru.md](README.ru.md) · User guide (PDF): [English](docs/USER_GUIDE.pdf), [Русский](docs/USER_GUIDE.ru.pdf)
 
 ## Features
 * Load any AU instrument (listed instantly) or VST3 instrument (scanned once, each file in a separate helper
@@ -36,7 +36,7 @@ User guide: [English (PDF)](docs/USER_GUIDE.pdf) · [Русский (PDF)](docs/
 
 ## Installation
 Download from the [Releases](../../releases) page:
-* **`MidiShip-Link-Host-1.0.0.pkg`** — installs the AU and/or VST3 into `/Library/Audio/Plug-Ins`.
+* **`MidiShip-Link-Host-1.0.1.pkg`** — installs the AU and/or VST3 into `/Library/Audio/Plug-Ins`.
 * or the **zip** — copy `MidiShip Link Host.component` to `~/Library/Audio/Plug-Ins/Components` and
   `MidiShip Link Host.vst3` to `~/Library/Audio/Plug-Ins/VST3`.
 
@@ -44,7 +44,7 @@ The release is ad-hoc signed and **not notarized**: open the .pkg with **right-c
 (or System Settings → Privacy & Security → *Open Anyway*), or remove the quarantine flag:
 
 ```bash
-xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.0.pkg
+xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.1.pkg
 ```
 
 ## DAW setup
