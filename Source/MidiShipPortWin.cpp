@@ -8,6 +8,7 @@
 //  * Owner arbitration between processes: a small file in %TEMP%.
 //  * No Mackie surface (Logic does not exist on Windows).
 #include "MidiShipPort.h"
+#include <algorithm>
 
 #if ! JUCE_MAC || MSH_PORTABLE_MIDI   // MSH_PORTABLE_MIDI: build this on macOS too (CI / testing)
 

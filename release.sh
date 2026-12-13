@@ -24,7 +24,7 @@ NOTARY_PROFILE="${NOTARY_PROFILE:-MidiShipNotary}"            # xcrun notarytool
 PKG_ID="com.midiship.linkhost"
 # ------------------------------------------------------------------------------
 
-VERSION=$(sed -n 's/^project(MIDISHIP_LINK_HOST VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+VERSION=$(sed -n 's/^ *project(MIDISHIP_LINK_HOST VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)
 NAME="MidiShip Link Host"
 DIST="release"
 WORK="$DIST/work"

@@ -19,6 +19,7 @@ if (APPLE)
     set(MSH_PORT_SRC Source/MidiShipPort.mm)
     set(MSH_SYS_LIBS "-framework CoreMIDI" "-framework AudioToolbox")
     set(MSH_AU_HOST 1)
+    set(MSH_COPY_AFTER_BUILD TRUE)
     if (MSH_PORTABLE_MIDI)
         set(MSH_PORT_SRC Source/MidiShipPortWin.cpp)
         add_compile_definitions(MSH_PORTABLE_MIDI=1)
@@ -26,10 +27,14 @@ if (APPLE)
 else()
     # Windows: VST3 only, static MSVC runtime (no VC++ redistributable needed)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    if (MSVC)
+        add_compile_options(/utf-8 /bigobj)   # sources are UTF-8; JUCE units are large
+    endif()
     set(MSH_FORMATS VST3)
     set(MSH_PORT_SRC Source/MidiShipPortWin.cpp)
     set(MSH_SYS_LIBS "")
     set(MSH_AU_HOST 0)
+    set(MSH_COPY_AFTER_BUILD FALSE)   # installing into Program Files needs admin: the installer does it
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -55,7 +60,7 @@ juce_add_plugin(MidiShipLinkHost
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     VST3_CATEGORIES Instrument Synth
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
-    COPY_PLUGIN_AFTER_BUILD TRUE)
+    COPY_PLUGIN_AFTER_BUILD ${MSH_COPY_AFTER_BUILD})
 
 target_sources(MidiShipLinkHost PRIVATE
     Source/PluginProcessor.cpp
