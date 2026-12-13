@@ -270,7 +270,7 @@ private:
     bool                  rowGestureFromSynth[kNumRows] {};
     std::atomic<bool>     latencyDirty { false }, paramInfoDirty { false };
     void audioProcessorParameterChanged (juce::AudioProcessor*, int index, float value) override;
-    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override;
+    void audioProcessorChanged (juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails&) override;
     void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int index) override;
     void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int index) override;
     void syncFromSynth();                                // message thread (timer)

@@ -620,7 +620,7 @@ void LinkHostProcessor::audioProcessorParameterChanged (juce::AudioProcessor*, i
     }
 }
 
-void LinkHostProcessor::audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d)
+void LinkHostProcessor::audioProcessorChanged (juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails& d)
 {
     if (d.latencyChanged) latencyDirty = true;
     if (d.programChanged || d.nonParameterStateChanged || d.parameterInfoChanged) resyncAll = true;
