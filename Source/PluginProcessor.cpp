@@ -48,10 +48,21 @@ static int64_t msNow() { return (int64_t) juce::Time::getMillisecondCounter(); }
  #define MIDISHIP_HOST_DEBUG 0
 #endif
 
+#if MIDISHIP_HOST_DEBUG
+static juce::File debugDir()   // /tmp on macOS, %TEMP% on Windows
+{
+   #if JUCE_MAC
+    return juce::File ("/tmp");
+   #else
+    return juce::File::getSpecialLocation (juce::File::tempDirectory);
+   #endif
+}
+#endif
+
 bool LinkHostProcessor::debugEnabled()
 {
    #if MIDISHIP_HOST_DEBUG
-    static const bool on = juce::File ("/tmp/midiship-link-host-debug").exists();
+    static const bool on = debugDir().getChildFile ("midiship-link-host-debug").exists();
     return on;
    #else
     return false;
@@ -62,7 +73,7 @@ void LinkHostProcessor::debugText ([[maybe_unused]] const juce::String& s)
 {
    #if MIDISHIP_HOST_DEBUG
     if (! debugEnabled()) return;
-    juce::File f ("/tmp/midiship-link-host.log");
+    juce::File f (debugDir().getChildFile ("midiship-link-host.log"));
     if (f.getSize() > 8 * 1024 * 1024) f.deleteFile();
     f.appendText (juce::String (juce::Time::getMillisecondCounterHiRes(), 1) + "  #" + juce::String (instanceId) + " " + s + "\n");
    #endif

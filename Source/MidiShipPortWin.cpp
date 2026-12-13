@@ -1,0 +1,353 @@
+// Copyright (c) 2026 MidiShip
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// MidiShipPort for Windows (and any non-Apple platform): JUCE MidiInput / MidiOutput.
+//  * The device is found by name ("MidiShip-M"), reopened when devices change (hot-plug).
+//  * Sending from the audio thread is lock-free: messages go into a FIFO with their time stamp,
+//    a sender thread delivers them at that time (Windows MIDI APIs have no scheduled send).
+//  * Cubase MIDI Remote script: loopMIDI / Windows MIDI Services port "MidiShip Host Select".
+//  * Owner arbitration between processes: a small file in %TEMP%.
+//  * No Mackie surface (Logic does not exist on Windows).
+#include "MidiShipPort.h"
+
+#if ! JUCE_MAC || MSH_PORTABLE_MIDI   // MSH_PORTABLE_MIDI: build this on macOS too (CI / testing)
+
+namespace
+{
+    constexpr const char* kSelectPortName = "MidiShip Host Select";
+
+    juce::File ownerFile()
+    {
+        return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("midiship-link-host-owner.txt");
+    }
+}
+
+//==============================================================================
+struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCallback
+{
+    explicit WinImpl (MidiShipPort& p) : juce::Thread ("MidiShip-M MIDI out"), port (p)
+    {
+        startThread (juce::Thread::Priority::high);
+    }
+
+    ~WinImpl() override
+    {
+        signalThreadShouldExit();
+        wake.signal();
+        stopThread (2000);
+        const juce::ScopedLock sl (devLock);
+        if (in != nullptr)    in->stop();
+        if (selIn != nullptr) selIn->stop();
+        in.reset(); selIn.reset(); out.reset(); selOut.reset();
+    }
+
+    // --- audio thread side: lock-free-ish FIFO (short spin lock between producers) ---
+    struct Msg { uint64_t when; uint8_t n; uint8_t b[6]; };
+    static constexpr int kFifoSize = 2048;
+    juce::AbstractFifo fifo { kFifoSize };
+    Msg ring[kFifoSize];
+    juce::SpinLock pushLock;
+    juce::WaitableEvent wake;
+
+    void push (const uint8_t* b, uint8_t n, uint64_t when) noexcept
+    {
+        {
+            const juce::SpinLock::ScopedLockType sl (pushLock);
+            const auto w = fifo.write (1);
+            if (w.blockSize1 + w.blockSize2 == 0) return;   // full: drop
+            auto& m = ring[w.blockSize1 > 0 ? w.startIndex1 : w.startIndex2];
+            m.when = when; m.n = n;
+            for (int i = 0; i < n; ++i) m.b[i] = b[i];
+        }
+        wake.signal();
+    }
+
+    // --- SysEx (message thread) ---
+    std::mutex sxLock;
+    std::vector<std::vector<uint8_t>> sxQueue;
+
+    void pushSysEx (const uint8_t* payload, size_t size)
+    {
+        {
+            std::lock_guard<std::mutex> g (sxLock);
+            sxQueue.emplace_back (payload, payload + size);
+        }
+        wake.signal();
+    }
+
+    // --- sender thread ---
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            wake.wait (1);
+            std::vector<std::vector<uint8_t>> sx;
+            {
+                std::lock_guard<std::mutex> g (sxLock);
+                sx.swap (sxQueue);
+            }
+            const juce::ScopedLock sl (devLock);
+            for (auto& p : sx)
+                if (out != nullptr) out->sendMessageNow (juce::MidiMessage::createSysExMessage (p.data(), (int) p.size()));
+
+            while (fifo.getNumReady() > 0)
+            {
+                const auto r = fifo.read (1);
+                const auto& m = ring[r.blockSize1 > 0 ? r.startIndex1 : r.startIndex2];
+                if (m.when != 0)
+                {
+                    // hold until its time (at most 100 ms: a bad time stamp must not stall the queue)
+                    const auto now = MidiShipPort::nowHostTime();
+                    if (m.when > now)
+                    {
+                        const auto waitMs = juce::jmin<int64_t> (100, (int64_t) ((m.when - now) / 1000000));
+                        if (waitMs > 0) juce::Thread::sleep ((int) waitMs);
+                    }
+                }
+                if (out != nullptr) out->sendMessageNow (juce::MidiMessage (m.b, m.n));
+            }
+        }
+    }
+
+    // --- input ---
+    void handleIncomingMidiMessage (juce::MidiInput* source, const juce::MidiMessage& msg) override
+    {
+        if (source == selIn.get())
+        {
+            if (msg.isSysEx()) port.handleSelectSysEx (msg.getSysExData(), (size_t) msg.getSysExDataSize());
+            return;
+        }
+        std::lock_guard<std::mutex> g (port.lock);
+        if (msg.isSysEx())
+        {
+            for (auto* l : port.listeners) l->sysexFromDevice (msg.getSysExData(), (size_t) msg.getSysExDataSize());
+            return;
+        }
+        const auto* d = msg.getRawData();
+        const int n = msg.getRawDataSize();
+        if (n < 2 || d[0] < 0x80 || d[0] >= 0xF0) return;   // channel voice only
+        for (auto* l : port.listeners) l->midiFromDevice (d[0], d[1] & 0x7F, n > 2 ? (uint8_t) (d[2] & 0x7F) : (uint8_t) 0);
+    }
+
+    // --- devices (message thread) ---
+    static juce::MidiDeviceInfo findDevice (const juce::Array<juce::MidiDeviceInfo>& list, const juce::String& wanted)
+    {
+        // exact name > starts with > contains
+        for (auto& d : list) if (d.name.equalsIgnoreCase (wanted)) return d;
+        for (auto& d : list) if (d.name.startsWithIgnoreCase (wanted)) return d;
+        for (auto& d : list) if (d.name.containsIgnoreCase (wanted)) return d;
+        return {};
+    }
+
+    void rescan (const juce::String& wanted)
+    {
+        const auto outs = juce::MidiOutput::getAvailableDevices();
+        const auto ins  = juce::MidiInput::getAvailableDevices();
+        const auto o  = findDevice (outs, wanted);
+        const auto i  = findDevice (ins, wanted);
+        const auto so = findDevice (outs, kSelectPortName);
+        const auto si = findDevice (ins, kSelectPortName);
+
+        const juce::ScopedLock sl (devLock);
+        if (o.identifier != outId)   { out.reset(); outId = {}; if (o.identifier.isNotEmpty() && (out = juce::MidiOutput::openDevice (o.identifier))) outId = o.identifier; }
+        if (i.identifier != inId)    { if (in) in->stop(); in.reset(); inId = {};
+                                       if (i.identifier.isNotEmpty() && (in = juce::MidiInput::openDevice (i.identifier, this))) { in->start(); inId = i.identifier; } }
+        if (si.identifier != selInId) { if (selIn) selIn->stop(); selIn.reset(); selInId = {};
+                                       if (si.identifier.isNotEmpty() && (selIn = juce::MidiInput::openDevice (si.identifier, this))) { selIn->start(); selInId = si.identifier; } }
+        if (so.identifier != selOutId) { selOut.reset(); selOutId = {}; if (so.identifier.isNotEmpty() && (selOut = juce::MidiOutput::openDevice (so.identifier))) selOutId = so.identifier; }
+        connectedName = out != nullptr ? o.name : juce::String();
+    }
+
+    MidiShipPort& port;
+    juce::CriticalSection devLock;
+    std::unique_ptr<juce::MidiOutput> out, selOut;
+    std::unique_ptr<juce::MidiInput>  in, selIn;
+    juce::String outId, inId, selInId, selOutId, connectedName;
+    juce::MidiDeviceListConnection deviceWatch;
+    juce::Time ownerFileTime;
+};
+
+//==============================================================================
+MidiShipPort::MidiShipPort()
+{
+    selfRef = this;
+    selfToken = ((uint64_t) juce::Random::getSystemRandom().nextInt64()) | 1;
+    win = std::make_unique<WinImpl> (*this);
+    win->ownerFileTime = ownerFile().getLastModificationTime();
+
+    auto weak = selfRef;
+    win->deviceWatch = juce::MidiDeviceListConnection::make ([weak]
+    {
+        if (auto* self = weak.get())
+        {
+            self->rescan();
+            if (self->onDevicesChanged) self->onDevicesChanged();
+        }
+    });
+    rescan();
+}
+
+MidiShipPort::~MidiShipPort()
+{
+    win.reset();
+}
+
+uint64_t MidiShipPort::nowHostTime() noexcept
+{
+    // host time on Windows = nanoseconds of the high-resolution counter
+    return (uint64_t) (juce::Time::getMillisecondCounterHiRes() * 1.0e6);
+}
+uint64_t MidiShipPort::nanosToHostTime (uint64_t ns) noexcept  { return ns; }
+int64_t  MidiShipPort::hostTimeToNanos (int64_t ht) noexcept   { return ht; }
+
+void MidiShipPort::sendShort (uint8_t status, uint8_t d1, uint8_t d2, uint64_t hostTime)
+{
+    const uint8_t b[3] = { status, (uint8_t) (d1 & 0x7F), (uint8_t) (d2 & 0x7F) };
+    const int h = status & 0xF0;
+    win->push (b, (uint8_t) ((h == 0xC0 || h == 0xD0) ? 2 : 3), hostTime);
+}
+
+void MidiShipPort::sendCC14 (int channel0, int cc, int value14, bool hiRes, uint64_t hostTime)
+{
+    value14 = juce::jlimit (0, 16383, value14);
+    const auto st = (uint8_t) (0xB0 | (channel0 & 0x0F));
+    // MSB and LSB in one FIFO entry: delivered back to back, the firmware applies the pair once
+    uint8_t b[6] = { st, (uint8_t) (cc & 0x7F), (uint8_t) (value14 >> 7), st, (uint8_t) ((cc + 32) & 0x7F), (uint8_t) (value14 & 0x7F) };
+    if (hiRes && cc + 32 <= 127)
+    {
+        win->push (b, 3, hostTime);
+        win->push (b + 3, 3, hostTime);
+    }
+    else
+        win->push (b, 3, hostTime);
+}
+
+void MidiShipPort::sendSysEx (const uint8_t* payload, size_t size)
+{
+    if (size == 0 || size > 512) return;
+    win->pushSysEx (payload, size);
+}
+
+void MidiShipPort::addListener (Listener* l)
+{
+    std::lock_guard<std::mutex> g (lock);
+    listeners.push_back (l);
+}
+
+void MidiShipPort::removeListener (Listener* l)
+{
+    std::lock_guard<std::mutex> g (lock);
+    listeners.erase (std::remove (listeners.begin(), listeners.end(), l), listeners.end());
+}
+
+void MidiShipPort::setPreferredName (const juce::String& name)
+{
+    {
+        std::lock_guard<std::mutex> g (lock);
+        if (preferredName == name) return;
+        preferredName = name.isNotEmpty() ? name : juce::String ("MidiShip-M");
+    }
+    rescan();
+}
+
+juce::String MidiShipPort::getPreferredName() const
+{
+    std::lock_guard<std::mutex> g (lock);
+    return preferredName;
+}
+
+juce::String MidiShipPort::getConnectedName() const
+{
+    std::lock_guard<std::mutex> g (lock);
+    return connectedName;
+}
+
+juce::StringArray MidiShipPort::getDestinationNames() const
+{
+    juce::StringArray names;
+    for (auto& d : juce::MidiOutput::getAvailableDevices())
+        if (! d.name.containsIgnoreCase (kSelectPortName)) names.add (d.name);
+    return names;
+}
+
+void MidiShipPort::rescan()
+{
+    juce::String wanted;
+    {
+        std::lock_guard<std::mutex> g (lock);
+        wanted = preferredName;
+    }
+    win->rescan (wanted);
+    destination.store (win->out != nullptr ? 1u : 0u, std::memory_order_release);
+    std::lock_guard<std::mutex> g (lock);
+    connectedName = win->connectedName;
+}
+
+// Owner arbitration between processes (a host may run plug-ins in separate processes):
+// the claiming instance writes its token into %TEMP%\midiship-link-host-owner.txt; the others see the file change.
+void MidiShipPort::pumpOwnership()
+{
+    const auto f = ownerFile();
+    if (claimToPost.exchange (false))
+    {
+        const auto o = owner.load();
+        if (o != 0 && o != kExternal)
+        {
+            f.replaceWithText (juce::String ((juce::int64) selfToken));
+            win->ownerFileTime = f.getLastModificationTime();
+            return;
+        }
+    }
+    const auto t = f.getLastModificationTime();
+    if (t != win->ownerFileTime)
+    {
+        win->ownerFileTime = t;
+        const auto token = (uint64_t) f.loadFileAsString().trim().getLargeIntValue();
+        if (token != 0 && token != selfToken && owner.exchange (kExternal) != kExternal)
+            ownerSeq.fetch_add (1);
+    }
+}
+
+void MidiShipPort::enableSurface() {}   // Logic's Mackie surface: macOS only
+
+juce::String MidiShipPort::getSelectedStripName() const
+{
+    if (! haveFullName.load()) return {};
+    std::lock_guard<std::mutex> g (lock);
+    return selectedFullName;
+}
+
+// "MidiShip Host Select" port (Cubase MIDI Remote script). d = SysEx without F0/F7.
+void MidiShipPort::handleSelectSysEx (const uint8_t* d, size_t n)
+{
+    if (n >= 7 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x51 && d[4] < kFeedbackSlots)
+    {
+        feedbackValue[d[4]] = ((int) d[5] << 7) | d[6];      // HOST_VALUE
+        feedbackSeq[d[4]].fetch_add (1);
+        return;
+    }
+    if (n >= 4 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x50)   // SELECTED_TRACK
+    {
+        // <name 7-bit ASCII> [00 r_hi r_lo g_hi g_lo b_hi b_lo]
+        juce::String name;
+        size_t k = 4;
+        for (; k < n && d[k] != 0; ++k)
+            name += juce::String::charToString ((juce::juce_wchar) (d[k] >= 32 ? d[k] : ' '));
+        int rgb = -1;
+        if (k < n && n - k - 1 >= 6)
+        {
+            rgb = 0;
+            for (size_t q = 0; q < 6; ++q) rgb = (rgb << 4) | (d[k + 1 + q] & 0x0F);
+        }
+        selectedColour = rgb;
+        {
+            std::lock_guard<std::mutex> g (lock);
+            selectedFullName = name.trim();
+        }
+        haveFullName = true;
+        selectMs = (int64_t) juce::Time::getMillisecondCounter();
+        surfaceConnected = true;
+        surfaceSeq.fetch_add (1);
+    }
+}
+
+#endif

@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "PluginScanner.h"
 
-#include <AudioToolbox/AudioToolbox.h>
+#if JUCE_MAC
+ #include <AudioToolbox/AudioToolbox.h>
+#endif
 
 namespace
 {
+   #if JUCE_MAC
     juce::String osTypeToString (OSType t)
     {
         const char c[5] = { (char) ((t >> 24) & 0xFF), (char) ((t >> 16) & 0xFF), (char) ((t >> 8) & 0xFF), (char) (t & 0xFF), 0 };
         return juce::String::fromUTF8 (c, 4);
     }
+   #endif
 
     bool isSelf (const juce::String& name, const juce::String& manufacturer)
     {
@@ -66,9 +70,15 @@ namespace
     juce::File helperFile()
     {
         if (auto* env = std::getenv ("LINKHOST_SCANNER")) return juce::File (juce::String::fromUTF8 (env));   // tests
-        // in a plug-in currentExecutableFile = the bundle binary (.component/.vst3 Contents/MacOS/...)
+        // in a plug-in currentExecutableFile = the plug-in binary
         const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+       #if JUCE_MAC
+        // .component/.vst3 Contents/MacOS/<binary> -> Contents/Resources/LinkHostScanner
         return exe.getParentDirectory().getParentDirectory().getChildFile ("Resources/LinkHostScanner");
+       #else
+        // MidiShip Link Host.vst3\Contents\x86_64-win\<dll> -> LinkHostScanner.exe next to it
+        return exe.getParentDirectory().getChildFile ("LinkHostScanner.exe");
+       #endif
     }
 
     juce::File pedalFile()   { return PluginScanner::dataDir().getChildFile ("scanning.txt"); }
@@ -78,7 +88,11 @@ namespace
 juce::File PluginScanner::dataDir()
 {
     auto d = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                 .getChildFile ("Application Support/MidiShip/LinkHost");
+                #if JUCE_MAC
+                 .getChildFile ("Application Support/MidiShip/LinkHost");   // ~/Library/Application Support
+                #else
+                 .getChildFile ("MidiShip/LinkHost");                       // %APPDATA%
+                #endif
     d.createDirectory();
     return d;
 }
@@ -135,6 +149,7 @@ juce::String PluginScanner::scanningName() const
 juce::Array<juce::PluginDescription> PluginScanner::enumerateAudioUnitInstruments()
 {
     juce::Array<juce::PluginDescription> result;
+   #if JUCE_MAC
     AudioComponentDescription want {};
     want.componentType = kAudioUnitType_MusicDevice;   // 'aumu'
     AudioComponent comp = nullptr;
@@ -176,6 +191,7 @@ juce::Array<juce::PluginDescription> PluginScanner::enumerateAudioUnitInstrument
             p.version = juce::String ((int) (v >> 16)) + "." + juce::String ((int) ((v >> 8) & 0xFF)) + "." + juce::String ((int) (v & 0xFF));
         result.add (p);
     }
+   #endif
     return result;
 }
 

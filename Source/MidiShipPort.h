@@ -1,6 +1,7 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// MidiShip Link Host — direct CoreMIDI connection to the MidiShip-M controller.
+// MidiShip Link Host — direct MIDI connection to the MidiShip-M controller
+// (macOS: CoreMIDI in MidiShipPort.mm; Windows: JUCE MIDI devices in MidiShipPortWin.cpp).
 // One shared object per process (SharedResourcePointer): all plug-in instances
 // send to the same port and receive the incoming fader CCs.
 #pragma once
@@ -28,7 +29,7 @@ public:
     MidiShipPort();
     ~MidiShipPort();
 
-    // Real-time safe: no allocations or locks. hostTime in mach_absolute_time units, 0 = now.
+    // Real-time safe: no allocations or blocking. hostTime in host-time units (nowHostTime()), 0 = now.
     void sendShort (uint8_t status, uint8_t data1, uint8_t data2, uint64_t hostTime);
     void sendCC14 (int channel0, int cc, int value14, bool hiRes, uint64_t hostTime);
 
@@ -170,6 +171,12 @@ private:
     std::map<uintptr_t, juce::String> trackNames;
     std::map<uintptr_t, int> trackColours;
     std::atomic<int> selectedColour { -1 };
+
+   #if ! JUCE_MAC || MSH_PORTABLE_MIDI
+    struct WinImpl;                          // Windows: devices, sender thread, owner file
+    std::unique_ptr<WinImpl> win;
+    void handleSelectSysEx (const uint8_t* d, size_t n);   // "MidiShip Host Select" SysEx without F0/F7
+   #endif
 
     juce::WeakReference<MidiShipPort> selfRef;
 
