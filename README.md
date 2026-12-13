@@ -33,7 +33,8 @@ and binds its parameters **directly** to the four motorized faders and the encod
 * Follow selected track: Logic Pro (own virtual Mackie Control surface), Cubase (MIDI Remote script), REAPER.
 
 ## Requirements
-* macOS 10.13 or later on Intel Macs, macOS 11 or later on Apple silicon.
+* macOS 10.13 or later on Intel Macs, macOS 11 or later on Apple silicon (AU + VST3), or
+* Windows 10 / 11, 64-bit (VST3; beta).
 * A MidiShip-M controller (USB MIDI). Firmware 1.6 recommended (1.5.5+ works).
 * A DAW that hosts AU or VST3 instruments: Logic Pro, Cubase/Nuendo, REAPER, Ableton Live, …
 
@@ -70,6 +71,25 @@ The MIDI Remote script (follow selected track) needs Cubase 12 or later.
 
 ### REAPER
 Insert **MidiShip Link Host** (VST3 or AU) on a track; track selection is followed automatically.
+
+## Windows (beta)
+1. Download **`MidiShip-Link-Host-<version>-Windows-Setup.exe`** from the Releases page and run it.
+   The installer is not code-signed yet: if Windows SmartScreen appears, click **More info → Run anyway**.
+   It installs `MidiShip Link Host.vst3` into `C:\Program Files\Common Files\VST3`, plus the user guides and the
+   Cubase script into `C:\Program Files\MidiShip\Link Host` (Start menu → MidiShip).
+2. Connect MidiShip-M. **Turn the controller off as a MIDI input/output in the DAW** (Cubase: Studio → Studio Setup →
+   MIDI Port Setup, untick *Active*/*In 'All MIDI Inputs'* for MidiShip-M; REAPER: Preferences → MIDI Devices →
+   disable MidiShip-M). On Windows a USB MIDI device can usually be opened by one program only, and Link Host
+   talks to it directly.
+3. Insert **MidiShip Link Host** (VST3 instrument) and use it as on the Mac (right-click the controller).
+
+**Cubase on Windows — follow selected track.** Windows has no IAC bus, so a virtual MIDI port is needed:
+install the free [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) (or use a loopback port of
+Windows MIDI Services on Windows 11) and create a port named exactly **MidiShip Host Select**. Then import
+`MidiShip_LinkHost.midiremote` (MIDI Remote Manager → Import Script) and add the surface with that port as input
+and output. Cubase 12 or later.
+
+**REAPER** follows the selected track by itself. Logic Pro does not exist on Windows.
 
 ## Building from source
 For developers: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

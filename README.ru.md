@@ -77,6 +77,7 @@ Logic/Mackie, REAPER, Cubase MIDI Remote), запись назначений в 
 ## Установка
 Со страницы Releases на GitHub: **MidiShip-Link-Host-1.0.2.pkg** (AU и/или VST3 в /Library/Audio/Plug-Ins) или
 zip с бандлами (скопировать в `~/Library/Audio/Plug-Ins/Components` и `.../VST3`). macOS 10.13+ (Intel) или macOS 11+ (Apple silicon).
+Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниже.
 Сборка подписана ad-hoc и не нотаризована: при первом открытии .pkg — правый клик → «Открыть»
 (или Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть»).
 
@@ -113,6 +114,23 @@ zip с бандлами (скопировать в `~/Library/Audio/Plug-Ins/Com
 ### REAPER
 1. Insert → Virtual instrument → **VST3i: MidiShip Link Host** (или AUi).
 2. Follow track работает сам: плагин спрашивает REAPER, выделен ли его трек.
+
+## Windows (бета)
+1. Скачайте со страницы Releases **`MidiShip-Link-Host-<версия>-Windows-Setup.exe`** и запустите.
+   Установщик пока не подписан: если появится окно SmartScreen — **«Подробнее» → «Выполнить в любом случае»**.
+   Плагин `MidiShip Link Host.vst3` ставится в `C:\Program Files\Common Files\VST3`, руководства и скрипт Cubase —
+   в `C:\Program Files\MidiShip\Link Host` (меню «Пуск» → MidiShip).
+2. Подключите MidiShip-M и **отключите его как MIDI-вход/выход в DAW** (Cubase: Studio → Studio Setup → MIDI Port Setup —
+   снять «Active»/«In 'All MIDI Inputs'» у MidiShip-M; REAPER: Preferences → MIDI Devices — выключить MidiShip-M).
+   В Windows USB-MIDI-устройство обычно может открыть только одна программа, а Link Host работает с ним напрямую.
+3. Вставьте **MidiShip Link Host** (VST3-инструмент) — дальше всё как на Mac, по правой кнопке.
+
+**Cubase на Windows — следование за выбранным треком.** Шины IAC в Windows нет, нужен виртуальный MIDI-порт:
+установите бесплатный [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) (или loopback-порт Windows MIDI
+Services в Windows 11) и создайте порт с именем ровно **MidiShip Host Select**. Затем MIDI Remote Manager → Import Script →
+`MidiShip_LinkHost.midiremote` и добавьте поверхность с этим портом на вход и выход. Нужна Cubase 12 или новее.
+
+**REAPER** следует за выбранным треком сам. Logic Pro под Windows нет.
 
 ## Сборка
 Для разработчиков: см. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — сборка из исходников, тесты, отладочный лог.

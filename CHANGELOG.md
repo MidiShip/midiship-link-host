@@ -1,5 +1,10 @@
 # MidiShip Link Host — changelog
 
+## 1.1.0 (beta)
+* **Windows 10/11 (64-bit), VST3** — first beta. Installer (Inno Setup) built by GitHub Actions.
+  Cubase track follow through a loopMIDI / Windows MIDI Services port "MidiShip Host Select"; REAPER as on the Mac.
+* macOS build unchanged (CoreMIDI); the device connection is now behind a platform interface.
+
 ## 1.0.2
 * Opening the Link Host window in the DAW also opens the loaded instrument's window (at its last position);
   closing Link Host closes it. Settings → *Open instrument window with plug-in* (on by default).
