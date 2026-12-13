@@ -386,7 +386,7 @@ void LinkHostProcessor::showSynthWindow()
                                                  [this, flag] { if (*flag) closeSynthWindow(); });
     synthWindow->onMoved = [this] (juce::Point<int> p) { synthPos = p; synthPosValid = true; };
     if (synthPosValid)   // same place as last time, if that is still on a screen
-        if (juce::Desktop::getInstance().getDisplays().getDisplayForPoint (synthPos + juce::Point<int> (40, 20)) != nullptr)
+        if (juce::Desktop::getInstance().getDisplays().getDisplayForPoint ((synthPos + juce::Point<int> (40, 20)).toFloat()) != nullptr)
             synthWindow->setTopLeftPosition (synthPos);
 }
 

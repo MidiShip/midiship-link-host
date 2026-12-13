@@ -69,7 +69,8 @@ namespace
 
     juce::File helperFile()
     {
-        if (auto* env = std::getenv ("LINKHOST_SCANNER")) return juce::File (juce::String::fromUTF8 (env));   // tests
+        const auto env = juce::SystemStats::getEnvironmentVariable ("LINKHOST_SCANNER", {});   // tests
+        if (env.isNotEmpty()) return juce::File (env);
         // in a plug-in currentExecutableFile = the plug-in binary
         const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
        #if JUCE_MAC
