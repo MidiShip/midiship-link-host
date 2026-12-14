@@ -291,7 +291,8 @@ int main()
         proc.bindRow (kEncSlot, juce::jmin (3, params.size() - 1));
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         pump (2500);
-        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+        const auto* sc = std::getenv ("LINKHOST_SNAPSHOT_SCALE");   // e.g. 1.25 = Windows 125 %
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, sc != nullptr ? (float) std::atof (sc) : 2.0f);
         juce::File f (juce::String::fromUTF8 (shot));
         f.deleteFile();
         juce::FileOutputStream os (f);

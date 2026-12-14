@@ -178,7 +178,11 @@ void ShipUi::drawInfo()
     if (port.isConnected())
     {
         print (port.getConnectedName().substring (0, 21));
-        setCursor (0, 3); print (proc.cc14.load() ? "MIDI 1.0, 14-bit CC" : "MIDI 1.0, 7-bit CC");
+        setCursor (0, 3);
+        const int in = port.getInputStatus();
+        if (in == 1)      print (proc.cc14.load() ? "MIDI 1.0, 14-bit CC" : "MIDI 1.0, 7-bit CC");
+        else if (in == 2) print ("IN busy: off in DAW");
+        else              print ("IN: not found");
     }
     else
     {

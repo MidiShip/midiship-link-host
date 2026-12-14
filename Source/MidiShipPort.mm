@@ -601,6 +601,7 @@ void MidiShipPort::rescan()
         if (connectedSource != 0) MIDIPortDisconnectSource ((MIDIPortRef) inPort, (MIDIEndpointRef) connectedSource);
         if (src != 0)             MIDIPortConnectSource ((MIDIPortRef) inPort, src, nullptr);
         connectedSource = (uint32_t) src;
+        inputStatus = src != 0 ? 1 : 0;
     }
 
     if (selectPort != 0)

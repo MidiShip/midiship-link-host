@@ -45,6 +45,8 @@ public:
     juce::StringArray getDestinationNames() const;
 
     bool isConnected() const noexcept       { return destination.load() != 0; }
+    // Device input: 0 = not found, 1 = open, 2 = found but could not be opened (Windows: in use by the DAW)
+    int getInputStatus() const noexcept     { return inputStatus.load(); }
     juce::String getConnectedName() const;
     void rescanNow() { rescan(); }
     int  getSetupError() const noexcept { return setupError; }
@@ -137,6 +139,7 @@ private:
 
     uint32_t client = 0, outPort = 0, inPort = 0;
     std::atomic<uint32_t> destination { 0 };
+    std::atomic<int> inputStatus { 0 };
     uint32_t connectedSource = 0;
     int setupError = 0;   // OSStatus of creating the CoreMIDI client/ports (0 = ok)
 

@@ -139,12 +139,45 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         return {};
     }
 
+    // The part of a Windows device identifier that names the USB device (input and output share it):
+    // "\\?\usb#vid_303a&pid_1001&mi_00#7&2a&0&0000#{guid}\..." -> "usb#vid_303a&pid_1001&mi_00#7&2a&0&0000"
+    static juce::String deviceKey (const juce::String& id)
+    {
+        auto s = id.toLowerCase();
+        if (s.contains ("#{")) s = s.upToFirstOccurrenceOf ("#{", false, false);
+        return s.fromLastOccurrenceOf ("\\", false, false);
+    }
+
+    static juce::MidiDeviceInfo findPaired (const juce::Array<juce::MidiDeviceInfo>& list, const juce::MidiDeviceInfo& other)
+    {
+        if (other.identifier.isEmpty()) return {};
+        for (auto& d : list) if (d.name == other.name) return d;               // same name
+        const auto key = deviceKey (other.identifier);
+        if (key.length() > 8)
+            for (auto& d : list) if (deviceKey (d.identifier) == key) return d; // same USB device
+        return {};
+    }
+
+    // Wanted name first, then the names MidiShip-M may have on Windows (older firmware: "TinyUSB MIDI").
+    static juce::MidiDeviceInfo findAny (const juce::Array<juce::MidiDeviceInfo>& list, const juce::String& wanted)
+    {
+        for (auto n : { wanted, juce::String ("MidiShip-M"), juce::String ("MidiShip"), juce::String ("TinyUSB MIDI") })
+            if (n.isNotEmpty())
+                if (auto d = findDevice (list, n); d.identifier.isNotEmpty() && ! d.name.containsIgnoreCase (kSelectPortName))
+                    return d;
+        return {};
+    }
+
     void rescan (const juce::String& wanted)
     {
         const auto outs = juce::MidiOutput::getAvailableDevices();
         const auto ins  = juce::MidiInput::getAvailableDevices();
-        const auto o  = findDevice (outs, wanted);
-        const auto i  = findDevice (ins, wanted);
+        auto o = findAny (outs, wanted);
+        auto i = findAny (ins, wanted);
+        if (o.identifier.isNotEmpty() && (i.identifier.isEmpty() || findDevice (ins, wanted).identifier.isEmpty()))
+            if (auto p = findPaired (ins, o); p.identifier.isNotEmpty()) i = p;   // input of the same device
+        if (o.identifier.isEmpty() && i.identifier.isNotEmpty())
+            o = findPaired (outs, i);
         const auto so = findDevice (outs, kSelectPortName);
         const auto si = findDevice (ins, kSelectPortName);
 
@@ -156,7 +189,12 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
                                        if (si.identifier.isNotEmpty() && (selIn = juce::MidiInput::openDevice (si.identifier, this))) { selIn->start(); selInId = si.identifier; } }
         if (so.identifier != selOutId) { selOut.reset(); selOutId = {}; if (so.identifier.isNotEmpty() && (selOut = juce::MidiOutput::openDevice (so.identifier))) selOutId = so.identifier; }
         connectedName = out != nullptr ? o.name : juce::String();
+        // input found but could not be opened: on Windows usually because the DAW has it open
+        inputState = in != nullptr ? 1 : (i.identifier.isNotEmpty() ? 2 : 0);
     }
+
+    int inputState = 0;            // 0 none, 1 open, 2 busy
+    juce::uint32 lastRetryMs = 0;
 
     MidiShipPort& port;
     juce::CriticalSection devLock;
@@ -279,6 +317,7 @@ void MidiShipPort::rescan()
     }
     win->rescan (wanted);
     destination.store (win->out != nullptr ? 1u : 0u, std::memory_order_release);
+    inputStatus = win->inputState;
     std::lock_guard<std::mutex> g (lock);
     connectedName = win->connectedName;
 }
@@ -287,6 +326,12 @@ void MidiShipPort::rescan()
 // the claiming instance writes its token into %TEMP%\midiship-link-host-owner.txt; the others see the file change.
 void MidiShipPort::pumpOwnership()
 {
+    // the device input is busy (the DAW holds it): try again every 2 s
+    if (inputStatus.load() == 2 && juce::Time::getMillisecondCounter() - win->lastRetryMs > 2000)
+    {
+        win->lastRetryMs = juce::Time::getMillisecondCounter();
+        rescan();
+    }
     const auto f = ownerFile();
     if (claimToPost.exchange (false))
     {

@@ -318,14 +318,23 @@ void DeviceView::drawOled (juce::Graphics& g)
     g.fillRect (act.expanded (0.3f * K));
 
     const float px = act.getWidth() / 128.0f, py = act.getHeight() / 64.0f;
+    // Cell edges are snapped to physical screen pixels: with fractional display scaling (Windows 125 %/150 %)
+    // unsnapped cells of ~1.5 px leave whole rows/columns blank. The dark gap between dots is drawn
+    // only when a dot is at least 4 physical pixels wide.
+    const float phys = juce::jmax (0.1f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const auto snap = [phys] (float v) { return std::round (v * phys) / phys; };
+    const bool gaps = px * phys >= 4.0f && py * phys >= 4.0f;
+    const float gap = 1.0f / phys;
     juce::RectangleList<float> glow, lit;
     const auto& pix = proc.ui.pixels;
     for (int y = 0; y < 64; ++y)
         for (int x = 0; x < 128; ++x)
             if (pix[y][x])
             {
-                const juce::Rectangle<float> cell (act.getX() + x * px, act.getY() + y * py, px, py);
-                lit.addWithoutMerging (cell.reduced (px * 0.07f, py * 0.07f));
+                const float x0 = snap (act.getX() + x * px), x1 = snap (act.getX() + (x + 1) * px);
+                const float y0 = snap (act.getY() + y * py), y1 = snap (act.getY() + (y + 1) * py);
+                const auto cell = juce::Rectangle<float>::leftTopRightBottom (x0, y0, x1, y1);
+                lit.addWithoutMerging (gaps ? cell.withTrimmedRight (gap).withTrimmedBottom (gap) : cell);
                 glow.addWithoutMerging (cell.expanded (px * 0.35f, py * 0.35f));
             }
     g.setColour (oledOn.withAlpha (0.10f));

@@ -79,8 +79,10 @@ Insert **MidiShip Link Host** (VST3 or AU) on a track; track selection is follow
    Cubase script into `C:\Program Files\MidiShip\Link Host` (Start menu → MidiShip).
 2. Connect MidiShip-M. **Turn the controller off as a MIDI input/output in the DAW** (Cubase: Studio → Studio Setup →
    MIDI Port Setup, untick *Active*/*In 'All MIDI Inputs'* for MidiShip-M; REAPER: Preferences → MIDI Devices →
-   disable MidiShip-M). On Windows a USB MIDI device can usually be opened by one program only, and Link Host
-   talks to it directly.
+   disable MidiShip-M), then **restart the DAW**. On Windows a USB MIDI device can usually be opened by one
+   program only, and Link Host talks to it directly. If the DAW still holds the input, the Info screen of the
+   service menu (Settings → Service menu → Info) shows *IN busy*. With older firmware the device may be listed as **TinyUSB MIDI**:
+   Link Host finds it under that name too.
 3. Insert **MidiShip Link Host** (VST3 instrument) and use it as on the Mac (right-click the controller).
 
 **Cubase on Windows — follow selected track.** Windows has no IAC bus, so a virtual MIDI port is needed:

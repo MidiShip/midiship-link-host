@@ -122,7 +122,9 @@ Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниж�
    в `C:\Program Files\MidiShip\Link Host` (меню «Пуск» → MidiShip).
 2. Подключите MidiShip-M и **отключите его как MIDI-вход/выход в DAW** (Cubase: Studio → Studio Setup → MIDI Port Setup —
    снять «Active»/«In 'All MIDI Inputs'» у MidiShip-M; REAPER: Preferences → MIDI Devices — выключить MidiShip-M).
-   В Windows USB-MIDI-устройство обычно может открыть только одна программа, а Link Host работает с ним напрямую.
+   После этого **перезапустите DAW**. В Windows USB-MIDI-устройство обычно может открыть только одна программа,
+   а Link Host работает с ним напрямую. Если вход всё ещё занят DAW, в сервисном меню на экране Info (Settings → Service menu → Info) будет *IN busy*.
+   Со старой прошивкой прибор может называться **TinyUSB MIDI** — Link Host находит его и под этим именем.
 3. Вставьте **MidiShip Link Host** (VST3-инструмент) — дальше всё как на Mac, по правой кнопке.
 
 **Cubase на Windows — следование за выбранным треком.** Шины IAC в Windows нет, нужен виртуальный MIDI-порт:
