@@ -132,10 +132,12 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     // --- devices (message thread) ---
     static juce::MidiDeviceInfo findDevice (const juce::Array<juce::MidiDeviceInfo>& list, const juce::String& wanted)
     {
-        // exact name > starts with > contains
-        for (auto& d : list) if (d.name.equalsIgnoreCase (wanted)) return d;
-        for (auto& d : list) if (d.name.startsWithIgnoreCase (wanted)) return d;
-        for (auto& d : list) if (d.name.containsIgnoreCase (wanted)) return d;
+        // exact name > starts with > contains; "MidiShip" must not pick the "MidiShip Host Select" port
+        const bool sel = wanted.containsIgnoreCase (kSelectPortName);
+        const auto ok = [sel] (const juce::MidiDeviceInfo& d) { return sel || ! d.name.containsIgnoreCase (kSelectPortName); };
+        for (auto& d : list) if (ok (d) && d.name.equalsIgnoreCase (wanted)) return d;
+        for (auto& d : list) if (ok (d) && d.name.startsWithIgnoreCase (wanted)) return d;
+        for (auto& d : list) if (ok (d) && d.name.containsIgnoreCase (wanted)) return d;
         return {};
     }
 

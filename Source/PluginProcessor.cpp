@@ -1,6 +1,7 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "PluginProcessor.h"
+#include "DawInstrument.h"
 #include "PluginEditor.h"
 
 //==============================================================================
@@ -340,6 +341,7 @@ void LinkHostProcessor::installInner (std::unique_ptr<juce::AudioPluginInstance>
     }
 
     for (auto& n : noisyParam) n = false;
+    dawMode = dynamic_cast<DawTrackInstrument*> (inner.get()) != nullptr;
     innerTail = inner->getTailLengthSeconds();
     setLatencySamples (inner->getLatencySamples());
     resolveTargets (true);
@@ -368,16 +370,43 @@ void LinkHostProcessor::unloadInstrument()
         old->removeListener (this);
         old->releaseResources();
     }
+    dawMode = false;
     innerTail = 0.0;
     setLatencySamples (0);
     resolveTargets (false);
     if (onInstrumentChanged) onInstrumentChanged();
 }
 
+bool LinkHostProcessor::canUseDawInstrument()
+{
+    ReaperFxApi api;
+    return makeReaperFxApi (api);
+}
+
+void LinkHostProcessor::useDawInstrument()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    ReaperFxApi api;
+    if (! makeReaperFxApi (api)) return;
+    ++loadGeneration;
+    auto d = std::make_unique<DawTrackInstrument> (api);
+    auto flag = alive;
+    // FX added, removed or moved on the track: rebuild (bindings follow by FX GUID + parameter index)
+    d->onStructureChanged = [this, flag] { if (*flag && dawMode.load()) useDawInstrument(); };
+    installInner (std::move (d), nullptr);
+}
+
 void LinkHostProcessor::showSynthWindow()
 {
     JUCE_ASSERT_MESSAGE_THREAD
     if (inner == nullptr) return;
+    if (auto* d = dynamic_cast<DawTrackInstrument*> (inner.get()))
+    {
+        int idx = -1;
+        for (int r = 0; r < kNumRows && idx < 0; ++r) idx = targetIndex[r].load();
+        d->showFxWindowForParam (idx);
+        return;
+    }
     if (synthWindow != nullptr) { synthWindow->toFront (true); return; }
     auto* ed = inner->createEditorAndMakeActive();
     if (ed == nullptr) ed = new juce::GenericAudioProcessorEditor (*inner);
@@ -394,7 +423,7 @@ void LinkHostProcessor::editorOpened()
 {
     JUCE_ASSERT_MESSAGE_THREAD
     ++editorsOpen;
-    if (openSynthWithEditor.load() && inner != nullptr)
+    if (openSynthWithEditor.load() && inner != nullptr && ! dawMode.load())
     {
         auto flag = alive;   // after the host has shown our editor, so the synth window ends up on top
         juce::MessageManager::callAsync ([this, flag] { if (*flag && editorsOpen > 0 && inner != nullptr) showSynthWindow(); });
@@ -972,7 +1001,8 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
 {
     juce::ScopedNoDenormals noDenormals;
     lastAudioMs = msNow();
-    audio.clear();
+    const bool daw = dawMode.load();
+    if (! daw) audio.clear();   // DAW instrument: the track's audio passes through untouched
 
     // --- the moment this buffer refers to ---
     const uint64_t now = MidiShipPort::nowHostTime();
@@ -1189,6 +1219,8 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 if (std::abs (v - pushedValue[r].load()) > 1.0e-6f) pushToSynth (r, v);
             }
 
+        if (! daw)
+        {
         inner->setPlayHead (getPlayHead());
         const int total = audio.getNumSamples();
         const int cap = innerBuffer.getNumSamples();
@@ -1213,9 +1245,11 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                     for (int c = 0; c < audio.getNumChannels(); ++c) audio.copyFrom (c, pos, view, 0, 0, n);
             }
         }
+        }
     }
 
-    midi.clear();   // an instrument outputs no MIDI
+    // an instrument outputs no MIDI; as DAW instrument the (filtered) MIDI + CCs of unbound faders go on to the synth
+    if (daw) midi.swapWith (out); else midi.clear();
 }
 
 //==============================================================================
@@ -1344,6 +1378,9 @@ void LinkHostProcessor::timerCallback()
 
     if (learnSlot.load() >= 0 && learnStage.load() == 1)
         learnFinish();
+
+    if (dawMode.load())
+        if (auto* d = dynamic_cast<DawTrackInstrument*> (inner.get())) d->setLearning (learnRow.load() >= 0);
 
     // Learn param: a synth knob moved
     if (learnRow.load() >= 0)
@@ -1573,6 +1610,21 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
             {
                 juce::MemoryBlock mb;
                 mb.fromBase64Encoding (inst->getStringAttribute ("state"));
+                if (desc.pluginFormatName == DawTrackInstrument::kFormatName)   // instrument source B
+                {
+                    if (! dawMode.load())
+                    {
+                        if (canUseDawInstrument()) useDawInstrument();
+                        else
+                        {
+                            // not REAPER (yet): keep the choice in the saved state
+                            const juce::ScopedLock sl (stateLock);
+                            pendingInnerXml = std::make_unique<juce::XmlElement> (*inst);
+                        }
+                    }
+                }
+                else
+                {
                 const bool same = inner != nullptr && inner->getPluginDescription().isDuplicateOf (desc)
                                   && inner->getPluginDescription().fileOrIdentifier == desc.fileOrIdentifier;
                 if (same)
@@ -1586,6 +1638,7 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
                         pendingInnerXml = std::make_unique<juce::XmlElement> (*inst);
                     }
                     loadInstrument (desc, &mb);
+                }
                 }
             }
         }

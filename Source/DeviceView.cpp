@@ -734,9 +734,25 @@ void DeviceView::showMenu (int forSlot)
     m.addSectionHeader (has ? juce::String ("Synth: ") + proc.instrumentName()
                             : (proc.isLoading() ? juce::String::fromUTF8 ("Loading: ") + proc.instrumentName() : juce::String ("No synth loaded")));
     if (proc.loadError.isNotEmpty() && ! has) m.addItem (proc.loadError, false, false, nullptr);
-    m.addSubMenu (has ? juce::String ("Replace instrument") : juce::String ("Load instrument"), instrumentMenu());
-    m.addItem (juce::String ("Show instrument window"), has, false, [this] { proc.showSynthWindow(); });
-    m.addItem (juce::String ("Unload instrument"), has, false, [this] { proc.unloadInstrument(); });
+    {
+        // A: a plug-in hosted inside Link Host; B: the faders drive the other plug-ins on this track through the DAW
+        juce::PopupMenu src;
+        const bool daw = proc.isDawInstrument();
+        src.addItem (juce::String ("Hosted plug-in"), true, ! daw, [this] { if (proc.isDawInstrument()) proc.unloadInstrument(); });
+        const bool canDaw = proc.canUseDawInstrument();
+        src.addItem (canDaw ? juce::String ("DAW instrument (plug-ins on this track)")
+                            : juce::String ("DAW instrument (REAPER only in this format)"),
+                     canDaw, daw, [this] { if (! proc.isDawInstrument()) proc.useDawInstrument(); });
+        m.addSubMenu (juce::String ("Instrument source"), src);
+    }
+    if (proc.isDawInstrument())
+        m.addItem (juce::String ("Show track plug-in window"), has, false, [this] { proc.showSynthWindow(); });
+    else
+    {
+        m.addSubMenu (has ? juce::String ("Replace instrument") : juce::String ("Load instrument"), instrumentMenu());
+        m.addItem (juce::String ("Show instrument window"), has, false, [this] { proc.showSynthWindow(); });
+        m.addItem (juce::String ("Unload instrument"), has, false, [this] { proc.unloadInstrument(); });
+    }
     m.addSeparator();
 
     // --- presets and screen ---

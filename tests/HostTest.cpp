@@ -1,7 +1,37 @@
 // MidiShip Link Host console test without a DAW: processor + Apple DLSMusicDevice (on every Mac).
 // Checks: synth loading, row binding, Value -> synth, synth -> Value, sound, save/restore.
 #include "../Source/PluginProcessor.h"
+#include "../Source/DawInstrument.h"
 
+
+// ---- stub REAPER track for the "DAW instrument" test ----
+namespace stubreaper
+{
+    struct Fx { std::string name, guid; std::vector<std::string> pn; std::vector<double> pv; };
+    static std::vector<Fx> fx;
+    static int lastT = 0, lastF = -1, lastP = -1;
+    static int sets = 0;
+    static int count (void*) { return (int) fx.size(); }
+    static bool name (void*, int f, char* b, int n) { std::snprintf (b, (size_t) n, "%s", fx[(size_t) f].name.c_str()); return true; }
+    static void* guid (void*, int f) { return (void*) fx[(size_t) f].guid.c_str(); }
+    static void g2s (const void* g, char* d) { std::snprintf (d, 64, "%s", (const char*) g); }
+    static int np (void*, int f) { return (int) fx[(size_t) f].pn.size(); }
+    static bool pname (void*, int f, int p, char* b, int n) { std::snprintf (b, (size_t) n, "%s", fx[(size_t) f].pn[(size_t) p].c_str()); return true; }
+    static double get (void*, int f, int p) { return fx[(size_t) f].pv[(size_t) p]; }
+    static bool set (void*, int f, int p, double v) { fx[(size_t) f].pv[(size_t) p] = v; ++sets; return true; }
+    static bool touched (int* t, int* f, int* p) { *t = lastT; *f = lastF; *p = lastP; return true; }
+    static double info (void*, const char*) { return 1.0; }
+    static std::shared_ptr<ReaperFxApi> api()
+    {
+        auto a = std::make_shared<ReaperFxApi>();
+        static int trackObj = 0;
+        a->track = &trackObj;
+        a->TrackFX_GetCount = count; a->TrackFX_GetFXName = name; a->TrackFX_GetFXGUID = guid; a->guidToString = g2s;
+        a->TrackFX_GetNumParams = np; a->TrackFX_GetParamName = pname; a->TrackFX_GetParamNormalized = get;
+        a->TrackFX_SetParamNormalized = set; a->GetLastTouchedFX = touched; a->GetMediaTrackInfo_Value = info;
+        return a;
+    }
+}
 static int failures = 0;
 static void check (bool ok, const juce::String& what)
 {
@@ -399,6 +429,53 @@ int main()
 
     proc.unloadInstrument();
     check (! proc.hasInstrument(), "unloaded");
+
+    // ---- instrument source B: "DAW instrument" (stub REAPER track: Link Host + ReaSynth) ----
+    {
+        using namespace stubreaper;
+        fx = { { "VST3i: MidiShip Link Host (MidiShip)", "{SELF}", { "Fader 1" }, { 0.0 } },
+               { "VSTi: ReaSynth (Cockos)", "{SYNTH}", { "Volume", "Attack", "Cutoff" }, { 0.5, 0.1, 0.3 } } };
+        proc.dawApiForTest = api();
+        proc.useDawInstrument();
+        check (proc.isDawInstrument() && proc.getInstrument() != nullptr
+               && proc.getInstrument()->getParameters().size() == 3, "DAW instrument: 3 track parameters, Link Host itself skipped");
+        const auto names = proc.instrumentParamNames();
+        check (names[2] == "ReaSynth: Cutoff", "DAW instrument: names \"FX: parameter\" (" + names[2] + ")");
+        proc.bindRow (0, 2);   // Fader 1 -> ReaSynth Cutoff
+        check (proc.rowResolved (0), "DAW instrument: Fader 1 bound to Cutoff");
+        // fader -> DAW
+        proc.uiBeginGesture (0); proc.uiSetValue (0, 0.8f); proc.uiEndGesture (0);
+        pump (300);
+        check (std::abs (fx[1].pv[2] - 0.8) < 1.0e-3, "DAW instrument: fader writes the track FX parameter (" + juce::String (fx[1].pv[2]) + ")");
+        // DAW knob -> Value 1 (motor)
+        fx[1].pv[2] = 0.25;
+        pump (400);
+        check (std::abs (proc.slotNorm (0) - 0.25f) < 1.0e-3f, "DAW instrument: knob in the DAW moves fader 1 (" + juce::String (proc.slotNorm (0)) + ")");
+        // FX moved: a new FX in front of ReaSynth, the binding follows the GUID
+        fx.insert (fx.begin() + 1, { "JS: Gain", "{GAIN}", { "Gain" }, { 0.5 } });
+        pump (600);
+        check (proc.rowResolved (0) && proc.getInstrument()->getParameters().size() == 4
+               && proc.slotParamName (0) == "ReaSynth: Cutoff", "DAW instrument: binding survives reordering FX (" + proc.slotParamName (0) + ")");
+        fx[2].pv[2] = 0.6;
+        pump (400);
+        check (std::abs (proc.slotNorm (0) - 0.6f) < 1.0e-3f, "DAW instrument: feedback after reordering");
+        // Learn: touch Attack in the DAW
+        proc.startParamLearn (1);
+        pump (700);
+        fx[2].pv[1] = 0.7; lastT = 1; lastF = 2; lastP = 1;
+        pump (600);
+        check (proc.slotParamName (1) == "ReaSynth: Attack", "DAW instrument: Learn by touching a DAW knob (" + proc.slotParamName (1) + ")");
+        // saved and restored
+        juce::MemoryBlock st;
+        proc.getStateInformation (st);
+        proc.unloadInstrument();
+        check (! proc.isDawInstrument(), "DAW instrument: back to hosted plug-in");
+        proc.setStateInformation (st.getData(), (int) st.getSize());
+        pump (300);
+        check (proc.isDawInstrument() && proc.slotParamName (0) == "ReaSynth: Cutoff", "DAW instrument: restored from the saved state");
+        proc.unloadInstrument();
+        proc.dawApiForTest.reset();
+    }
     proc.releaseResources();
 
     // the built VST3 and AU load as instruments

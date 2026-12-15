@@ -4,9 +4,9 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS (Apple silic
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary")
 
 if (APPLE)
-    project(MIDISHIP_LINK_HOST VERSION 1.1.0 LANGUAGES C CXX OBJCXX)
+    project(MIDISHIP_LINK_HOST VERSION 1.2.0 LANGUAGES C CXX OBJCXX)
 else()
-    project(MIDISHIP_LINK_HOST VERSION 1.1.0 LANGUAGES C CXX)
+    project(MIDISHIP_LINK_HOST VERSION 1.2.0 LANGUAGES C CXX)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -69,7 +69,8 @@ target_sources(MidiShipLinkHost PRIVATE
     Source/ShipUi.cpp
     ${MSH_PORT_SRC}
     Source/PluginScanner.cpp
-    Source/ReaperHost.cpp)
+    Source/ReaperHost.cpp
+    Source/DawInstrument.cpp)
 
 # VST3 SDK interfaces (REAPER extension in ReaperHost.cpp)
 target_include_directories(MidiShipLinkHost PRIVATE
@@ -110,7 +111,8 @@ target_sources(LinkHostTest PRIVATE
     Source/ShipUi.cpp
     ${MSH_PORT_SRC}
     Source/PluginScanner.cpp
-    Source/ReaperHost.cpp)
+    Source/ReaperHost.cpp
+    Source/DawInstrument.cpp)
 target_include_directories(LinkHostTest PRIVATE
     ${JUCE_SOURCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK)
 target_compile_definitions(LinkHostTest PRIVATE

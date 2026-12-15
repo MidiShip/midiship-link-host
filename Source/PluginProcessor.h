@@ -97,6 +97,13 @@ public:
     void unloadInstrument();
     bool hasInstrument() const                     { return inner != nullptr; }
     juce::AudioPluginInstance* getInstrument()     { return inner.get(); }
+
+    // Instrument source B, "DAW instrument": nothing hosted, the faders drive the other plug-ins on this track
+    // through the DAW (REAPER). See DawInstrument.h.
+    bool canUseDawInstrument();                    // message thread
+    void useDawInstrument();                       // message thread
+    bool isDawInstrument() const noexcept          { return dawMode.load(); }
+    std::atomic<bool> dawMode { false };
     juce::String instrumentName() const;
     juce::String loadError;                        // last load error (shown in the GUI)
     bool isLoading() const                         { return loadingCount > 0; }
@@ -183,6 +190,8 @@ public:
     VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
     void setIHostApplication (Steinberg::FUnknown*) override;
     void* reaperHost = nullptr;
+    bool makeReaperFxApi (struct ReaperFxApi&);   // ReaperHost.cpp
+    std::shared_ptr<struct ReaperFxApi> dawApiForTest;   // tests: a stub REAPER instead of the real one
     bool (*reaperIsTrackSelected) (void*) = nullptr;
     bool reaperWasSelected = false;
     bool followReaperSelection();
