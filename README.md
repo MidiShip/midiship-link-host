@@ -30,7 +30,7 @@ and binds its parameters **directly** to the four motorized faders and the encod
 * 10 presets, each with its own bindings; encoder click switches presets and the motors jump to the new values.
 * Echo protection: one motor target per timeline jump, smooth following of synth knobs, no screen flicker from
   encoder automation.
-* Follow selected track: Logic Pro (own virtual Mackie Control surface), Cubase (MIDI Remote script), REAPER.
+* Follow selected track: Logic Pro (own virtual Mackie Control surface), Cubase (MIDI Remote script), REAPER (VST3 version only).
 
 ## Requirements
 * macOS 10.13 or later on Intel Macs, macOS 11 or later on Apple silicon (AU + VST3), or
@@ -89,7 +89,7 @@ Right-click → **Instrument source**:
 
 | DAW | How | Fader → synth | Synth knob → motor |
 |---|---|---|---|
-| **REAPER** (Mac, Windows) | Put Link Host on the track **before** the synth (ReaSynth or any VSTi/effect), choose *DAW instrument*. Bind with *Bind synth parameter…* (list "Plug-in: parameter") or *Learn* (touch a knob in the plug-in's window). | yes | yes |
+| **REAPER** (Mac, Windows) | Use **VST3i: MidiShip Link Host** (not AUi). Put Link Host on the track **before** the synth (ReaSynth or any VSTi/effect), choose *DAW instrument*. Bind with *Bind synth parameter…* (list "Plug-in: parameter") or *Learn* (touch a knob in the plug-in's window). | yes | yes |
 | **Logic Pro** | Insert **MidiShip Link Host (MIDI FX)** in the MIDI FX slot of the instrument track (Alchemy, Retro Synth, ...). The faders send CCs (preset CC numbers, 14-bit if enabled) into the instrument; assign them in the synth with MIDI Learn or in Smart Controls. | yes (CC) | **no** — Logic gives MIDI FX no access to the instrument's parameters. The motors follow the automation of Link Host's own Fader/Encoder parameters. |
 | **Cubase / Nuendo** | Put Link Host on its **own** instrument track, choose *DAW instrument*. Faders 1–4 and the encoder control **Quick Controls 1–5 of the selected track** through the MIDI Remote script (port *MidiShip Host Select*). Assign the Quick Controls in Cubase (track Inspector → Quick Controls). Touch / Latch: switch the track to Write (W) and the automation mode to Touch; the hand on a fader starts writing, release stops it. | yes | yes (Quick Control value) |
 

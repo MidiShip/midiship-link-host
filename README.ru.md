@@ -131,7 +131,7 @@ Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниж�
 
 | DAW | Как | Фейдер → синт | Ручка синта → мотор |
 |---|---|---|---|
-| **REAPER** (Mac, Windows) | Link Host на трек **перед** синтом (ReaSynth или любой VSTi/эффект), выбрать *DAW instrument*. Привязка — *Bind synth parameter…* (список «Плагин: параметр») или *Learn* (тронуть ручку в окне плагина). | да | да |
+| **REAPER** (Mac, Windows) | Используйте **VST3i: MidiShip Link Host** (не AUi). Link Host на трек **перед** синтом (ReaSynth или любой VSTi/эффект), выбрать *DAW instrument*. Привязка — *Bind synth parameter…* (список «Плагин: параметр») или *Learn* (тронуть ручку в окне плагина). | да | да |
 | **Logic Pro** | **MidiShip Link Host (MIDI FX)** — в слот MIDI FX трека с инструментом (Alchemy, Retro Synth…). Фейдеры шлют в инструмент CC (номера из пресета, 14 бит, если включено); в синте назначить через MIDI Learn или Smart Controls. | да (CC) | **нет** — Logic не даёт MIDI FX доступа к параметрам инструмента. Моторы следуют автоматизации собственных параметров Link Host (Fader/Encoder). |
 | **Cubase / Nuendo** | Link Host на **отдельный** инструментальный трек, выбрать *DAW instrument*. Фейдеры 1–4 и энкодер управляют **Quick Controls 1–5 выбранного трека** через скрипт MIDI Remote (порт *MidiShip Host Select*). Quick Controls назначаются в Cubase (Inspector трека → Quick Controls). Touch / Latch: включите на треке W (запись автоматизации) и режим автоматизации Touch — касание фейдера начинает запись, отпускание её останавливает. | да | да (значение Quick Control) |
 
