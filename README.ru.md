@@ -115,6 +115,21 @@ Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниж�
 1. Insert → Virtual instrument → **VST3i: MidiShip Link Host** (или AUi).
 2. Follow track работает сам: плагин спрашивает REAPER, выделен ли его трек.
 
+## Источник инструмента: синт внутри или инструмент DAW
+Правая кнопка → **Instrument source**:
+* **Hosted plug-in** (по умолчанию) — Link Host загружает AU/VST3-синт внутрь себя, как описано выше.
+* **DAW instrument** — внутри ничего нет, MidiShip-M управляет инструментом, который работает в самой DAW.
+
+| DAW | Как | Фейдер → синт | Ручка синта → мотор |
+|---|---|---|---|
+| **REAPER** (Mac, Windows) | Link Host на трек **перед** синтом (ReaSynth или любой VSTi/эффект), выбрать *DAW instrument*. Привязка — *Bind synth parameter…* (список «Плагин: параметр») или *Learn* (тронуть ручку в окне плагина). | да | да |
+| **Logic Pro** | **MidiShip Link Host (MIDI FX)** — в слот MIDI FX трека с инструментом (Alchemy, Retro Synth…). Фейдеры шлют в инструмент CC (номера из пресета, 14 бит, если включено); в синте назначить через MIDI Learn или Smart Controls. | да (CC) | **нет** — Logic не даёт MIDI FX доступа к параметрам инструмента. Моторы следуют автоматизации собственных параметров Link Host (Fader/Encoder). |
+| **Cubase / Nuendo** | Link Host на **отдельный** инструментальный трек, выбрать *DAW instrument*. Фейдеры 1–4 и энкодер управляют **Quick Controls 1–5 выбранного трека** через скрипт MIDI Remote (порт *MidiShip Host Select*). Quick Controls назначаются в Cubase (Inspector трека → Quick Controls). | да | да (значение Quick Control) |
+
+В REAPER привязка хранится по ID плагина и номеру параметра, поэтому переживает перестановку плагинов на треке.
+Звук и MIDI в этом режиме проходят через Link Host насквозь. *Show track plug-in window* открывает окно
+привязанного плагина. В Cubase этот режим всегда управляет MidiShip-M (не переключается по выбранному треку).
+
 ## Windows (бета)
 1. Скачайте со страницы Releases **`MidiShip-Link-Host-<версия>-Windows-Setup.exe`** и запустите.
    Установщик пока не подписан: если появится окно SmartScreen — **«Подробнее» → «Выполнить в любом случае»**.

@@ -1,5 +1,13 @@
 # MidiShip Link Host — changelog
 
+## 1.2.0
+* **Instrument source** (right-click): *Hosted plug-in* (as before) or *DAW instrument* — MidiShip-M controls an
+  instrument that runs in the DAW itself:
+  * REAPER: any plug-in on the same track, both directions, Learn by touching a knob, bindings survive moving FX;
+  * Logic Pro: new **MidiShip Link Host (MIDI FX)** component for the MIDI FX slot — faders send CCs into the instrument;
+  * Cubase/Nuendo: Quick Controls 1–5 of the selected track through the MIDI Remote script (updated script).
+* Windows: the device name "MidiShip" no longer matches the "MidiShip Host Select" port.
+
 ## 1.1.0 (beta)
 * **Windows 10/11 (64-bit), VST3** — first beta. Installer (Inno Setup) built by GitHub Actions.
   Cubase track follow through a loopMIDI / Windows MIDI Services port "MidiShip Host Select"; REAPER as on the Mac.

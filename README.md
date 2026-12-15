@@ -72,6 +72,21 @@ The MIDI Remote script (follow selected track) needs Cubase 12 or later.
 ### REAPER
 Insert **MidiShip Link Host** (VST3 or AU) on a track; track selection is followed automatically.
 
+## Instrument source: hosted plug-in or DAW instrument
+Right-click → **Instrument source**:
+* **Hosted plug-in** (default) — Link Host loads an AU/VST3 synth inside itself, as described above.
+* **DAW instrument** — nothing is loaded inside; MidiShip-M controls an instrument that runs in the DAW itself.
+
+| DAW | How | Fader → synth | Synth knob → motor |
+|---|---|---|---|
+| **REAPER** (Mac, Windows) | Put Link Host on the track **before** the synth (ReaSynth or any VSTi/effect), choose *DAW instrument*. Bind with *Bind synth parameter…* (list "Plug-in: parameter") or *Learn* (touch a knob in the plug-in's window). | yes | yes |
+| **Logic Pro** | Insert **MidiShip Link Host (MIDI FX)** in the MIDI FX slot of the instrument track (Alchemy, Retro Synth, ...). The faders send CCs (preset CC numbers, 14-bit if enabled) into the instrument; assign them in the synth with MIDI Learn or in Smart Controls. | yes (CC) | **no** — Logic gives MIDI FX no access to the instrument's parameters. The motors follow the automation of Link Host's own Fader/Encoder parameters. |
+| **Cubase / Nuendo** | Put Link Host on its **own** instrument track, choose *DAW instrument*. Faders 1–4 and the encoder control **Quick Controls 1–5 of the selected track** through the MIDI Remote script (port *MidiShip Host Select*). Assign the Quick Controls in Cubase (track Inspector → Quick Controls). | yes | yes (Quick Control value) |
+
+In REAPER the binding is stored by the plug-in's ID and parameter number, so it survives moving the plug-ins
+on the track. Audio and MIDI pass through Link Host in this mode. *Show track plug-in window* opens the
+bound plug-in's window. In Cubase this mode always drives MidiShip-M (it does not follow the selected Link Host).
+
 ## Windows (beta)
 1. Download **`MidiShip-Link-Host-<version>-Windows-Setup.exe`** from the Releases page and run it.
    The installer is not code-signed yet: if Windows SmartScreen appears, click **More info → Run anyway**.
