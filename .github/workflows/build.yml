@@ -6,7 +6,7 @@ name: build
 
 on:
   push:
-    branches: [ main, windows ]
+    branches: [ main, windows, dawsynth ]
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
@@ -93,7 +93,7 @@ jobs:
       - name: Configure
         run: cmake -B build -G Xcode
       - name: Build AU, VST3, scanner and test
-        run: cmake --build build --config Release --target MidiShipLinkHost_AU MidiShipLinkHost_VST3 LinkHostScanner LinkHostTest -- -quiet
+        run: cmake --build build --config Release --target MidiShipLinkHost_AU MidiShipLinkHost_VST3 MidiShipLinkHostFX_AU LinkHostScanner LinkHostTest -- -quiet
       - name: Test
         continue-on-error: true
         run: build/LinkHostTest_artefacts/Release/LinkHostTest
