@@ -207,7 +207,7 @@ void ShipUi::drawInfo()
     {
         setCursor (0, 7);
         const auto host = proc.port->getHostPortName();
-        if (proc.reaperWithoutTrackInfo())
+        if (proc.reaperWithoutTrackInfo() && ! proc.port->surfaceHandshake())   // no Mackie surface set up in REAPER either
             print (juce::String ("REAPER AU: use VST3"));   // AU in REAPER cannot learn which track is selected
         else if (proc.port->surfaceHandshake() && host.isNotEmpty())
             print ("Cubase: " + oledAscii (host).substring (0, 13));   // the script's port
