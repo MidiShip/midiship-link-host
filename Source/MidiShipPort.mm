@@ -352,6 +352,29 @@ void MidiShipPort::sendSysEx (const uint8_t* payload, size_t size)
         MIDISend ((MIDIPortRef) outPort, dest, pb.list());
 }
 
+static MIDIEndpointRef findHostSelectDestination()
+{
+    for (ItemCount i = 0, n = MIDIGetNumberOfDestinations(); i < n; ++i)
+        if (auto d = MIDIGetDestination (i); endpointName (d).containsIgnoreCase ("MidiShip Host Select"))
+            return d;
+    return 0;
+}
+
+bool MidiShipPort::hostScriptPortFound() const { return findHostSelectDestination() != 0; }
+
+void MidiShipPort::sendQuickControl (int k, int value14)
+{
+    const auto dest = findHostSelectDestination();
+    if (dest == 0 || outPort == 0 || k < 0 || k > 15) return;
+    value14 = juce::jlimit (0, 16383, value14);
+    const Byte b[3] = { (Byte) (0xE0 | k), (Byte) (value14 & 0x7F), (Byte) (value14 >> 7) };
+    alignas (8) Byte buf[256];
+    auto* list = reinterpret_cast<MIDIPacketList*> (buf);
+    auto* pkt = MIDIPacketListInit (list);
+    if (MIDIPacketListAdd (list, sizeof (buf), pkt, 0, 3, b) != nullptr)
+        MIDISend ((MIDIPortRef) outPort, dest, list);
+}
+
 //==============================================================================
 // Mackie Control surface for Logic (selection follow)
 void MidiShipPort::enableSurface()

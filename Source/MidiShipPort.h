@@ -36,6 +36,11 @@ public:
     // SysEx (payload without F0 / F7), sent as one MIDI 1.0 packet. Not for the audio thread.
     void sendSysEx (const uint8_t* payload, size_t size);
 
+    // To the Cubase MIDI Remote script over "MidiShip Host Select": Quick Control k (0..4) = value 0..16383,
+    // sent as pitch bend on MIDI channel k+1 (14 bit). Message thread.
+    void sendQuickControl (int k, int value14);
+    bool hostScriptPortFound() const;
+
     void addListener (Listener*);
     void removeListener (Listener*);
 

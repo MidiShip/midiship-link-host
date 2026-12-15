@@ -342,7 +342,9 @@ void LinkHostProcessor::installInner (std::unique_ptr<juce::AudioPluginInstance>
     }
 
     for (auto& n : noisyParam) n = false;
-    dawMode = dynamic_cast<DawTrackInstrument*> (inner.get()) != nullptr;
+    dawMode = dynamic_cast<DawTrackInstrument*> (inner.get()) != nullptr
+           || dynamic_cast<CubaseQuickControls*> (inner.get()) != nullptr;
+    quickControls = dynamic_cast<CubaseQuickControls*> (inner.get()) != nullptr;
     innerTail = inner->getTailLengthSeconds();
     setLatencySamples (inner->getLatencySamples());
     resolveTargets (true);
@@ -372,23 +374,41 @@ void LinkHostProcessor::unloadInstrument()
         old->releaseResources();
     }
     dawMode = false;
+    quickControls = false;
     innerTail = 0.0;
     setLatencySamples (0);
     resolveTargets (false);
     if (onInstrumentChanged) onInstrumentChanged();
 }
 
+bool LinkHostProcessor::hostIsCubase() const
+{
+    if (cubaseForTest) return true;
+    const juce::PluginHostType host;
+    return wrapperType == wrapperType_VST3 && (host.isCubase() || host.isNuendo());
+}
+
 bool LinkHostProcessor::canUseDawInstrument()
 {
     ReaperFxApi api;
-    return makeReaperFxApi (api);
+    return makeReaperFxApi (api) || hostIsCubase();
 }
 
 void LinkHostProcessor::useDawInstrument()
 {
     JUCE_ASSERT_MESSAGE_THREAD
     ReaperFxApi api;
-    if (! makeReaperFxApi (api)) return;
+    if (! makeReaperFxApi (api))
+    {
+        if (! hostIsCubase()) return;
+        // Cubase: Quick Controls of the selected track via the MIDI Remote script; fader N = Quick Control N
+        ++loadGeneration;
+        installInner (std::make_unique<CubaseQuickControls> (*port), nullptr);
+        for (int r = 0; r < kNumRows; ++r)
+            if (! rowResolved (r)) bindRow (r, r);   // bindings of another source do not apply here
+        claimByUser();
+        return;
+    }
     ++loadGeneration;
     auto d = std::make_unique<DawTrackInstrument> (api);
     auto flag = alive;

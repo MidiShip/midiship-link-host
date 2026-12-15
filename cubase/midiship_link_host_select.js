@@ -9,6 +9,8 @@
 //      -> the selected track's Quick Controls 1-4 = faders 1-4, 5 = encoder:
 //         when the instrument parameter changes in Cubase (mouse, synth automation),
 //         the plug-in window and the motor follow it.
+//   Fader value:          pitch bend on MIDI channel k+1 (14 bit), from Link Host in "DAW instrument" mode
+//      -> sets Quick Control k of the selected track (the instrument in Cubase follows MidiShip-M).
 'use strict'
 var midiremote_api = require('midiremote_api_v1')
 
@@ -66,6 +68,8 @@ function sendValue(activeDevice, k) {
 
 function bindSlot(k) {
     var qc = selectedTrack.mQuickControls.getByIndex(k)
+    // Link Host in "DAW instrument" mode sends fader k as pitch bend on MIDI channel k+1 (14 bit)
+    controls[k].mSurfaceValue.mMidiBinding.setInputPort(midiInput).bindToPitchBend(k)
     page.makeValueBinding(controls[k].mSurfaceValue, qc)
     controls[k].mSurfaceValue.mOnTitleChange = function (activeDevice, objectTitle, valueTitle) {
         assigned[k] = String(valueTitle || '') !== ''

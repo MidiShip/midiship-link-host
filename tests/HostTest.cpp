@@ -476,6 +476,21 @@ int main()
         proc.unloadInstrument();
         proc.dawApiForTest.reset();
     }
+
+    // ---- DAW instrument in Cubase: Quick Controls 1..5 of the selected track (MIDI Remote script) ----
+    {
+        proc.cubaseForTest = true;
+        proc.useDawInstrument();
+        check (proc.isDawInstrument() && proc.quickControls.load() && proc.slotParamName (0) == "Quick Control 1"
+               && proc.slotParamName (kEncSlot) == "Quick Control 5", "Cubase: faders 1-4 / encoder = Quick Controls 1-5");
+        // the script reports the host value of Quick Control 2 -> fader 2
+        proc.port->feedbackValue[1] = 12000;
+        proc.port->feedbackSeq[1].fetch_add (1);
+        pump (300);
+        check (std::abs (proc.slotNorm (1) - 12000.0f / 16383.0f) < 1.0e-3f, "Cubase: Quick Control value from the host moves fader 2");
+        proc.unloadInstrument();
+        proc.cubaseForTest = false;
+    }
     proc.releaseResources();
 
     // the built VST3 and AU load as instruments

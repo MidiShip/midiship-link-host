@@ -355,6 +355,20 @@ void MidiShipPort::pumpOwnership()
     }
 }
 
+bool MidiShipPort::hostScriptPortFound() const
+{
+    const juce::ScopedLock sl (win->devLock);
+    return win->selOut != nullptr;
+}
+
+void MidiShipPort::sendQuickControl (int k, int value14)
+{
+    if (k < 0 || k > 15) return;
+    const juce::ScopedLock sl (win->devLock);
+    if (win->selOut != nullptr)
+        win->selOut->sendMessageNow (juce::MidiMessage::pitchWheel (k + 1, juce::jlimit (0, 16383, value14)));
+}
+
 void MidiShipPort::enableSurface() {}   // Logic's Mackie surface: macOS only
 
 juce::String MidiShipPort::getSelectedStripName() const

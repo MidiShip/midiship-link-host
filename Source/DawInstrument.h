@@ -16,6 +16,8 @@
 #include <atomic>
 #include <functional>
 
+class MidiShipPort;
+
 // Plain function table, filled from the REAPER API (ReaperHost.cpp) or by a test stub.
 struct ReaperFxApi
 {
@@ -92,4 +94,44 @@ private:
     int tick = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DawTrackInstrument)
+};
+
+// Cubase: a plug-in cannot reach the other plug-ins of a track. The MIDI Remote script maps the selected
+// track's Quick Controls 1..5 to five controls on the "MidiShip Host Select" port; this proxy exposes them
+// as parameters "Quick Control 1..5": our value goes out as pitch bend (channel k+1, 14 bit), the host's value
+// comes back as SysEx F0 7D 4D 53 51 k hi lo F7 (MidiShipPort::feedbackValue).
+class CubaseQuickControls : public juce::AudioPluginInstance, private juce::Timer
+{
+public:
+    static constexpr int kNum = 5;
+    explicit CubaseQuickControls (MidiShipPort&);
+    ~CubaseQuickControls() override;
+    void pumpNow() { timerCallback(); }
+
+    void fillInPluginDescription (juce::PluginDescription&) const override;
+    const juce::String getName() const override  { return "Quick Controls"; }
+    void prepareToPlay (double, int) override {}
+    void releaseResources() override {}
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+    double getTailLengthSeconds() const override { return 0.0; }
+    bool acceptsMidi() const override            { return true; }
+    bool producesMidi() const override           { return false; }
+    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+    bool hasEditor() const override              { return false; }
+    int getNumPrograms() override                { return 1; }
+    int getCurrentProgram() override             { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override {}
+    void setStateInformation (const void*, int) override {}
+
+private:
+    class Param;
+    void timerCallback() override;
+    MidiShipPort& port;
+    Param* qc[kNum] {};
+    uint32_t seenSeq[kNum] {};
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CubaseQuickControls)
 };

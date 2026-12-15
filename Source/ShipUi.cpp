@@ -250,7 +250,7 @@ juce::String ShipUi::synthLine() const
     if (proc.learnSlot.load() >= 0) return "Learn: move MidiShip";
     if (LinkHostProcessor::kMidiFxBuild) return "MIDI FX: CC out";
     if (proc.isLoading())          return "Loading " + oledAscii (proc.instrumentName());
-    if (proc.isDawInstrument())    return "Track FX";
+    if (proc.isDawInstrument())    return proc.quickControls.load() ? "Quick Controls" : "Track FX";
     if (proc.hasInstrument())      return oledAscii (proc.instrumentName());
     if (proc.loadError.isNotEmpty()) return "Load failed";
     if (sc.isScanning())           return "Scan VST3 " + juce::String (juce::roundToInt (sc.scanProgress() * 100.0f)) + "%";

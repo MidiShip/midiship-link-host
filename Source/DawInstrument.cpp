@@ -1,6 +1,7 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "DawInstrument.h"
+#include "MidiShipPort.h"
 
 //==============================================================================
 class DawTrackInstrument::Param : public juce::HostedAudioProcessorParameter
@@ -189,6 +190,72 @@ void DawTrackInstrument::timerCallback()
                         p->value = (float) api.TrackFX_GetParamNormalized (api.track, fx, pr);
                         p->sendValueChangedMessageToListeners (p->value.load());
                     }
+        }
+    }
+}
+
+//==============================================================================
+class CubaseQuickControls::Param : public juce::HostedAudioProcessorParameter
+{
+public:
+    explicit Param (int k) : index (k) {}
+    juce::String getParameterID() const override  { return "qc" + juce::String (index + 1); }
+    float getValue() const override               { return value.load(); }
+    void setValue (float v) override               { value = juce::jlimit (0.0f, 1.0f, v); dirty = true; }   // any thread
+    float getDefaultValue() const override        { return 0.0f; }
+    juce::String getName (int maxLen) const override { return ("Quick Control " + juce::String (index + 1)).substring (0, maxLen); }
+    juce::String getLabel() const override         { return {}; }
+    float getValueForText (const juce::String& t) const override { return t.getFloatValue() / 100.0f; }
+    const int index;
+    std::atomic<float> value { 0.0f };
+    std::atomic<bool> dirty { false };
+};
+
+CubaseQuickControls::CubaseQuickControls (MidiShipPort& p)
+    : AudioPluginInstance (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)), port (p)
+{
+    for (int k = 0; k < kNum; ++k)
+    {
+        qc[k] = new Param (k);
+        addHostedParameter (std::unique_ptr<juce::HostedAudioProcessorParameter> (qc[k]));
+        seenSeq[k] = port.feedbackSeq[k].load();
+        if (const int v = port.feedbackValue[k].load(); v >= 0) qc[k]->value = (float) v / 16383.0f;
+    }
+    startTimerHz (100);
+}
+
+CubaseQuickControls::~CubaseQuickControls() { stopTimer(); }
+
+void CubaseQuickControls::fillInPluginDescription (juce::PluginDescription& d) const
+{
+    d.name = d.descriptiveName = getName();
+    d.pluginFormatName = DawTrackInstrument::kFormatName;
+    d.fileOrIdentifier = "DAW:quickcontrols";
+    d.manufacturerName = "DAW";
+    d.category = "Synth";
+    d.isInstrument = true;
+    d.numOutputChannels = 2;
+    d.uniqueId = d.deprecatedUid = 0x4D535143;   // 'MSQC'
+}
+
+// Message thread, 100 Hz
+void CubaseQuickControls::timerCallback()
+{
+    for (int k = 0; k < kNum; ++k)
+    {
+        auto* p = qc[k];
+        if (p->dirty.exchange (false))
+            port.sendQuickControl (k, juce::roundToInt (p->value.load() * 16383.0f));
+        const auto seq = port.feedbackSeq[k].load();
+        if (seq != seenSeq[k])
+        {
+            seenSeq[k] = seq;
+            const float v = (float) juce::jmax (0, port.feedbackValue[k].load()) / 16383.0f;
+            if (std::abs (v - p->value.load()) > 1.0e-6f)
+            {
+                p->value = v;
+                p->sendValueChangedMessageToListeners (v);
+            }
         }
     }
 }

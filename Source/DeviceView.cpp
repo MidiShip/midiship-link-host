@@ -747,8 +747,9 @@ void DeviceView::showMenu (int forSlot)
         const bool daw = proc.isDawInstrument();
         src.addItem (juce::String ("Hosted plug-in"), true, ! daw, [this] { if (proc.isDawInstrument()) proc.unloadInstrument(); });
         const bool canDaw = proc.canUseDawInstrument();
-        src.addItem (canDaw ? juce::String ("DAW instrument (plug-ins on this track)")
-                            : juce::String ("DAW instrument (REAPER only in this format)"),
+        src.addItem (! canDaw ? juce::String ("DAW instrument (REAPER and Cubase only)")
+                     : proc.hostIsCubase() ? juce::String ("DAW instrument (Quick Controls of the selected track)")
+                                           : juce::String ("DAW instrument (plug-ins on this track)"),
                      canDaw, daw, [this] { if (! proc.isDawInstrument()) proc.useDawInstrument(); });
         m.addSubMenu (juce::String ("Instrument source"), src);
     }

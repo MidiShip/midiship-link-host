@@ -113,6 +113,9 @@ public:
     void useDawInstrument();                       // message thread
     bool isDawInstrument() const noexcept          { return dawMode.load(); }
     std::atomic<bool> dawMode { false };
+    std::atomic<bool> quickControls { false };     // DAW instrument via Cubase Quick Controls (always drives the device)
+    bool hostIsCubase() const;
+    bool cubaseForTest = false;
     juce::String instrumentName() const;
     juce::String loadError;                        // last load error (shown in the GUI)
     bool isLoading() const                         { return loadingCount > 0; }
@@ -188,7 +191,7 @@ public:
     std::atomic<int64_t> hwTouchMs[kNumFaders] {};
 
     std::atomic<bool> followTrack { true };
-    bool drivesDevice() const noexcept   { return ! followTrack.load() || port->isOwner (this); }
+    bool drivesDevice() const noexcept   { return ! followTrack.load() || quickControls.load() || port->isOwner (this); }
     void claimByUser() noexcept          { if (followTrack.load()) port->claimOwner (this); }
     std::atomic<bool> followSurface { true };
     uint32_t seenSurfaceSeq = 0;
