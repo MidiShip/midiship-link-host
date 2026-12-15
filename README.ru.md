@@ -119,10 +119,12 @@ Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниж�
    `~/Documents/Steinberg/Cubase/MIDI Remote/Driver Scripts/Local/midiship/link_host_select/` и перезапустить Cubase.
 
 ### REAPER
-1. Insert → Virtual instrument → **VST3i: MidiShip Link Host**. Именно **VST3**: REAPER сообщает, выделен ли трек,
-   только VST3-плагинам. AU-версия (AUi) в REAPER за выбором трека не следит — на экране Info тогда
-   видно `REAPER AU: use VST3`.
+1. В REAPER вставляйте **VST3-версию**: Insert → Virtual instrument → **VST3i: MidiShip Link Host**.
 2. Follow track работает сам (Follow selected track включён по умолчанию): плагин спрашивает REAPER, выделен ли его трек.
+
+AU-версия в REAPER работает со звуком и синтом, но не следит за выбранным треком и не поддерживает режим
+*DAW instrument*: REAPER не даёт AU-плагинам доступ к своему API. Если на экране Info написано
+`REAPER AU: use VST3`, замените плагин на VST3.
 
 ## Источник инструмента: синт внутри или инструмент DAW
 Правая кнопка → **Instrument source**:
@@ -131,7 +133,7 @@ Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниж�
 
 | DAW | Как | Фейдер → синт | Ручка синта → мотор |
 |---|---|---|---|
-| **REAPER** (Mac, Windows) | Используйте **VST3i: MidiShip Link Host** (не AUi). Link Host на трек **перед** синтом (ReaSynth или любой VSTi/эффект), выбрать *DAW instrument*. Привязка — *Bind synth parameter…* (список «Плагин: параметр») или *Learn* (тронуть ручку в окне плагина). | да | да |
+| **REAPER** (Mac, Windows) | **Только VST3** (VST3i: MidiShip Link Host; AU-версия в REAPER так не умеет). Link Host на трек **перед** синтом (ReaSynth или любой VSTi/эффект), выбрать *DAW instrument*. Привязка — *Bind synth parameter…* (список «Плагин: параметр») или *Learn* (тронуть ручку в окне плагина). | да | да |
 | **Logic Pro** | **MidiShip Link Host (MIDI FX)** — в слот MIDI FX трека с инструментом (Alchemy, Retro Synth…). Фейдеры шлют в инструмент CC (номера из пресета, 14 бит, если включено); в синте назначить через MIDI Learn или Smart Controls. | да (CC) | **нет** — Logic не даёт MIDI FX доступа к параметрам инструмента. Моторы следуют автоматизации собственных параметров Link Host (Fader/Encoder). |
 | **Cubase / Nuendo** | Link Host на **отдельный** инструментальный трек, выбрать *DAW instrument*. Фейдеры 1–4 и энкодер управляют **Quick Controls 1–5 выбранного трека** через скрипт MIDI Remote (порт *MidiShip Host Select*). Quick Controls назначаются в Cubase (Inspector трека → Quick Controls). Touch / Latch: включите на треке W (запись автоматизации) и режим автоматизации Touch — касание фейдера начинает запись, отпускание её останавливает. | да | да (значение Quick Control) |
 
@@ -163,6 +165,9 @@ Services в Windows 11) и создайте порт, лучше с именем
 
 ## Ограничения и риски
 
+* **REAPER: только VST3.** Слежение за выбранным треком и режим *DAW instrument* работают только в VST3-версии:
+  AU-плагинам REAPER не даёт доступ к своему API. На экране Info `REAPER AU: use VST3` — замените плагин на
+  VST3i: MidiShip Link Host.
 * **Песочница Logic.** На Apple silicon Logic может запускать плагины вне процесса (AUHostingService).
   Тогда запуск помощника сканирования может быть запрещён, и VST3 сканируются в процессе Logic —
   падение чужого VST3 уронит его (после перезапуска файл будет в чёрном списке). AU-список от этого не зависит.

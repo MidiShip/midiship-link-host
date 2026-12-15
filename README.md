@@ -77,10 +77,11 @@ The MIDI Remote script (follow selected track) needs Cubase 12 or later.
    shows `Cubase: <port>` when the script is connected.
 
 ### REAPER
-Insert **VST3i: MidiShip Link Host** on a track; track selection is followed automatically (the plug-in asks
-REAPER whether its track is selected). **Use the VST3 version:** REAPER gives this information only to VST3
-plug-ins, so the AU version (AUi) in REAPER does not follow the selected track — the Info screen then shows
-`REAPER AU: use VST3`. Switch Follow selected track on (default).
+In REAPER insert the **VST3 version** (Insert → Virtual instrument → **VST3i: MidiShip Link Host**); track
+selection is then followed automatically (Follow selected track is on by default). The AU version works in REAPER
+with sound and the synth, but does not follow the selected track and does not support the *DAW instrument* mode:
+REAPER gives AU plug-ins no access to its API. If the Info screen shows `REAPER AU: use VST3`, replace the
+plug-in with the VST3 version.
 
 ## Instrument source: hosted plug-in or DAW instrument
 Right-click → **Instrument source**:
@@ -89,7 +90,7 @@ Right-click → **Instrument source**:
 
 | DAW | How | Fader → synth | Synth knob → motor |
 |---|---|---|---|
-| **REAPER** (Mac, Windows) | Use **VST3i: MidiShip Link Host** (not AUi). Put Link Host on the track **before** the synth (ReaSynth or any VSTi/effect), choose *DAW instrument*. Bind with *Bind synth parameter…* (list "Plug-in: parameter") or *Learn* (touch a knob in the plug-in's window). | yes | yes |
+| **REAPER** (Mac, Windows) | **VST3 only** (VST3i: MidiShip Link Host; the AU version cannot do this in REAPER). Put Link Host on the track **before** the synth (ReaSynth or any VSTi/effect), choose *DAW instrument*. Bind with *Bind synth parameter…* (list "Plug-in: parameter") or *Learn* (touch a knob in the plug-in's window). | yes | yes |
 | **Logic Pro** | Insert **MidiShip Link Host (MIDI FX)** in the MIDI FX slot of the instrument track (Alchemy, Retro Synth, ...). The faders send CCs (preset CC numbers, 14-bit if enabled) into the instrument; assign them in the synth with MIDI Learn or in Smart Controls. | yes (CC) | **no** — Logic gives MIDI FX no access to the instrument's parameters. The motors follow the automation of Link Host's own Fader/Encoder parameters. |
 | **Cubase / Nuendo** | Put Link Host on its **own** instrument track, choose *DAW instrument*. Faders 1–4 and the encoder control **Quick Controls 1–5 of the selected track** through the MIDI Remote script (port *MidiShip Host Select*). Assign the Quick Controls in Cubase (track Inspector → Quick Controls). Touch / Latch: switch the track to Write (W) and the automation mode to Touch; the hand on a fader starts writing, release stops it. | yes | yes (Quick Control value) |
 
@@ -122,6 +123,8 @@ and output. Cubase 12 or later.
 For developers: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Limitations
+* REAPER: track follow and *DAW instrument* need the VST3 version; the AU version has no access to REAPER's API
+  (Info screen: `REAPER AU: use VST3` — replace it with VST3i: MidiShip Link Host).
 * macOS only. The plug-in talks to MidiShip-M directly via CoreMIDI (Logic gives instruments no MIDI output).
 * Changing a fader's binding changes the meaning of automation already recorded on that fader.
 * Some synths report parameter changes rarely; they are polled every 20 ms.
