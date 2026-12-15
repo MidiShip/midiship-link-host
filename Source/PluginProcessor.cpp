@@ -166,7 +166,8 @@ void LinkHostProcessor::followLogicSelection()
 
 //==============================================================================
 LinkHostProcessor::LinkHostProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+    : AudioProcessor (kMidiFxBuild ? BusesProperties()
+                                   : BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
     static std::atomic<int> nextId { 1 };
     instanceId = nextId.fetch_add (1);
@@ -1001,7 +1002,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
 {
     juce::ScopedNoDenormals noDenormals;
     lastAudioMs = msNow();
-    const bool daw = dawMode.load();
+    const bool daw = passesThrough();
     if (! daw) audio.clear();   // DAW instrument: the track's audio passes through untouched
 
     // --- the moment this buffer refers to ---
@@ -1113,7 +1114,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
     // --- slot values -> MidiShip-M motor (and CC to the synth for slots without a parameter) ---
     const double nowMs = juce::Time::getMillisecondCounterHiRes();
     const int refresh = refreshMs.load();
-    const bool thru = thruToInstrument.load();
+    const bool thru = thruToInstrument.load() || kMidiFxBuild;   // MIDI FX: CCs are the whole point
     const bool editing = ui.mode == ShipUi::Mode::edit;
 
     bool encAutoSent = false;   // the encoder was sent to the device not by hand: bring the device screen back to the faders

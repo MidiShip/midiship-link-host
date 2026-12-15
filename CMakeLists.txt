@@ -100,6 +100,51 @@ target_link_libraries(MidiShipLinkHost
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+# "MidiShip Link Host (MIDI FX)": the same plug-in as a Logic MIDI FX (AU aumi), nothing hosted,
+# faders/encoder go out as CCs into the instrument's MIDI stream. macOS only (Logic).
+if (APPLE)
+    juce_add_plugin(MidiShipLinkHostFX
+        COMPANY_NAME "MidiShip"
+        BUNDLE_ID "com.midiship.linkhost.midifx"
+        PLUGIN_MANUFACTURER_CODE Mshp
+        PLUGIN_CODE Mshm
+        FORMATS AU
+        PRODUCT_NAME "MidiShip Link Host (MIDI FX)"
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT TRUE
+        NEEDS_MIDI_OUTPUT TRUE
+        IS_MIDI_EFFECT TRUE
+        AU_MAIN_TYPE kAudioUnitType_MIDIProcessor
+        EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+        COPY_PLUGIN_AFTER_BUILD TRUE)
+    target_sources(MidiShipLinkHostFX PRIVATE
+        Source/PluginProcessor.cpp
+        Source/PluginEditor.cpp
+        Source/DeviceView.cpp
+        Source/ShipUi.cpp
+        ${MSH_PORT_SRC}
+        Source/PluginScanner.cpp
+        Source/ReaperHost.cpp
+        Source/DawInstrument.cpp)
+    target_include_directories(MidiShipLinkHostFX PRIVATE
+        ${JUCE_SOURCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK)
+    target_compile_definitions(MidiShipLinkHostFX PUBLIC
+        ${MSH_DEBUG_DEF}
+        MSH_MIDI_FX=1
+        JUCE_PLUGINHOST_AU=1
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(MidiShipLinkHostFX
+        PRIVATE
+            juce::juce_audio_utils
+            ${MSH_SYS_LIBS}
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+endif()
+
 # Console test (not a plug-in): Link Host processor + Apple DLSMusicDevice inside.
 #   cmake --build build --config Release --target LinkHostTest && build/LinkHostTest_artefacts/Release/LinkHostTest
 juce_add_console_app(LinkHostTest PRODUCT_NAME "LinkHostTest")

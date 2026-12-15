@@ -731,6 +731,13 @@ void DeviceView::showMenu (int forSlot)
     }
 
     // --- instrument ---
+    if (LinkHostProcessor::kMidiFxBuild)
+    {
+        m.addSectionHeader (juce::String ("MIDI FX: faders send CC to the instrument"));
+        m.addItem (juce::String ("In the synth: MIDI Learn, or Logic Smart Controls"), false, false, nullptr);
+    }
+    else
+    {
     m.addSectionHeader (has ? juce::String ("Synth: ") + proc.instrumentName()
                             : (proc.isLoading() ? juce::String::fromUTF8 ("Loading: ") + proc.instrumentName() : juce::String ("No synth loaded")));
     if (proc.loadError.isNotEmpty() && ! has) m.addItem (proc.loadError, false, false, nullptr);
@@ -752,6 +759,7 @@ void DeviceView::showMenu (int forSlot)
         m.addSubMenu (has ? juce::String ("Replace instrument") : juce::String ("Load instrument"), instrumentMenu());
         m.addItem (juce::String ("Show instrument window"), has, false, [this] { proc.showSynthWindow(); });
         m.addItem (juce::String ("Unload instrument"), has, false, [this] { proc.unloadInstrument(); });
+    }
     }
     m.addSeparator();
 

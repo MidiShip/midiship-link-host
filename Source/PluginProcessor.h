@@ -66,6 +66,7 @@ public:
     void setNonRealtime (bool isNonRealtime) noexcept override;
     bool isBusesLayoutSupported (const BusesLayout& l) const override
     {
+        if (kMidiFxBuild) return l.inputBuses.isEmpty() && l.outputBuses.isEmpty();
         return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
             && (l.inputBuses.isEmpty() || l.getMainInputChannelSet().isDisabled());
     }
@@ -77,8 +78,16 @@ public:
 
     const juce::String getName() const override { return "MidiShip Link Host"; }
     bool acceptsMidi() const override  { return true; }
-    bool producesMidi() const override { return false; }
-    bool isMidiEffect() const override { return false; }
+    bool producesMidi() const override { return kMidiFxBuild; }
+    bool isMidiEffect() const override { return kMidiFxBuild; }
+    // "MidiShip Link Host (MIDI FX)" (Logic MIDI FX slot, AU aumi): same code, nothing hosted,
+    // the faders/encoder go out as (14-bit) CCs into the instrument's MIDI stream.
+   #if MSH_MIDI_FX
+    static constexpr bool kMidiFxBuild = true;
+   #else
+    static constexpr bool kMidiFxBuild = false;
+   #endif
+    bool passesThrough() const noexcept            { return kMidiFxBuild || dawMode.load(); }
     double getTailLengthSeconds() const override { return innerTail.load(); }
 
     int getNumPrograms() override { return 1; }
