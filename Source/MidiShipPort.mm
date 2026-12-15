@@ -461,6 +461,8 @@ void MidiShipPort::pumpHostPort()
     hostDest = (uint32_t) findHostDestination (name);
 }
 
+bool MidiShipPort::hostPortOpen() const { return selectPort != 0; }
+
 void MidiShipPort::sendToHostScript (const uint8_t* bytes, int n)
 {
     auto dest = (MIDIEndpointRef) hostDest.load();

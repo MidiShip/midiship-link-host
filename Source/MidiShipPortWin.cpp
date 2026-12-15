@@ -115,10 +115,17 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     {
         if (source != in.get())   // Cubase script port, or a port being probed for the script's beacon
         {
+            if (source == selIn.get()) port.hostRxAll.fetch_add (1);
             if (! msg.isSysEx()) return;
             const auto* d = msg.getSysExData();
             const auto n = (size_t) msg.getSysExDataSize();
+            if (source == selIn.get())
+            {
+                port.hostRxSysEx.fetch_add (1);
+                port.hostLastSx = n >= 4 ? (int) d[3] : (n > 0 ? 0x100 | d[0] : 0x200);
+            }
             if (! port.isScriptSysEx (d, n)) return;
+            if (source == selIn.get()) port.hostRxScript.fetch_add (1);
             if (source != selIn.get())
             {
                 juce::MidiInput* expected = nullptr;
@@ -520,6 +527,8 @@ bool MidiShipPort::hostScriptPortFound() const
     const juce::ScopedLock sl (win->devLock);
     return win->selOut != nullptr;
 }
+
+bool MidiShipPort::hostPortOpen() const { return win->selIn != nullptr; }
 
 void MidiShipPort::sendToHostScript (const uint8_t* bytes, int n)
 {

@@ -206,6 +206,15 @@ void ShipUi::drawInfo()
         // Cubase: the track the script reports as selected / this plug-in's own track (they must match to switch)
         print ("Sel:" + oledAscii (proc.port->getSelectedStripName()).substring (0, 8) + " Me:" + oledAscii (proc.getTrackNameForUi()).substring (0, 6));
     }
+    else if (! proc.port->surfaceHandshake() && proc.port->getHostPortName().isNotEmpty())
+    {
+        // Cubase port chosen/learned but no script yet: open? messages / SysEx / script SysEx received, last SysEx id
+        auto& p = *proc.port;
+        const int last = p.hostLastSx.load();
+        print (juce::String (p.hostPortOpen() ? "CB:on" : "CB:off") + " m" + juce::String (juce::jmin (999, p.hostRxAll.load()))
+               + " s" + juce::String (juce::jmin (99, p.hostRxSysEx.load())) + " k" + juce::String (juce::jmin (99, p.hostRxScript.load()))
+               + " " + (last < 0 ? juce::String ("-") : juce::String::toHexString (last)));
+    }
     else
     print (proc.deviceIp.isEmpty() ? juce::String ("Wi-Fi: off")
                                    : "Wi-Fi: " + juce::String (httpText[juce::jlimit (0, 3, proc.httpState->load())]));
