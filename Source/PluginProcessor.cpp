@@ -1020,16 +1020,22 @@ void LinkHostProcessor::setSlotValueFromDevice (int slot, float norm)
 //==============================================================================
 void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
 {
+    const juce::SpinLock::ScopedLockType pl (processLock);
+    processInternal (audio, midi, false);
+}
+
+void LinkHostProcessor::processInternal (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi, bool idle)
+{
     juce::ScopedNoDenormals noDenormals;
-    lastAudioMs = msNow();
-    const bool daw = passesThrough();
+    if (! idle) lastAudioMs = msNow();
+    const bool daw = passesThrough() || idle;   // idle: nothing is rendered
     if (! daw) audio.clear();   // DAW instrument: the track's audio passes through untouched
 
     // --- the moment this buffer refers to ---
     const uint64_t now = MidiShipPort::nowHostTime();
     uint64_t when = now;
     bool haveHost = false;
-    if (useHostTime.load())
+    if (useHostTime.load() && ! idle)
         if (auto* ph = getPlayHead())
             if (auto pos = ph->getPosition())
                 if (auto ns = pos->getHostTimeNs())
@@ -1040,6 +1046,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 }
     hostTimeAvailable = haveHost;
     bool playing = false;
+    if (! idle)
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
             playing = pos->getIsPlaying();
@@ -1177,6 +1184,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 encHeldWhilePlaying = true;
             else if (driving && ! touched && ! isEcho && ! fromHwRecently && ! encInitial)
             {
+                motorDue[i] = false;
                 sendToMotor (i, dch0, dcc, v14, norm, dhi, when, why);
                 if (! fader && ! uiGesture[i]) encAutoSent = true;
                 // "big jump" = only jump/automation/start, not a synth knob turn (otherwise a fast turn
@@ -1185,6 +1193,10 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 motorSent14[i] = v14;
                 motorPending[i] = false;
             }
+            // held back (hand on the fader, or the device has just sent its position): the value was marked as sent,
+            // so a jump of automation got lost until the next change (Logic: 0 -> max did not move the motor).
+            // Send it as soon as the fader is free again.
+            if (fader && driving && ! isEcho && (touched || fromHwRecently)) motorDue[i] = true;
             if (thru && ! editing && ! toParam && ! initial)
             {
                 out.addEvent (juce::MidiMessage::controllerEvent (ch0 + 1, cc, v14 >> 7), 0);
@@ -1197,6 +1209,16 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         {
             encHeldWhilePlaying = false;
             if (driving && ! touched) { sendToMotor (i, dch0, dcc, v14, norm, dhi, when, 'P'); motorSent14[i] = v14; encAutoSent = true; }
+        }
+        else if (fader && motorDue[i] && driving && ! touched && ! fromHwRecently)
+        {
+            motorDue[i] = false;
+            if (motorSent14[i] < 0 || std::abs (v14 - motorSent14[i]) > 16)
+            {
+                sendToMotor (i, dch0, dcc, v14, norm, dhi, when, 'D');
+                if (motorSent14[i] < 0 || std::abs (v14 - motorSent14[i]) > 1024) motorBigMs[i] = nowMs;
+                motorSent14[i] = v14;
+            }
         }
         else if (motorPending[i] && nowMs - motorBigMs[i] >= kSettleMs)
         {
@@ -1397,11 +1419,29 @@ void LinkHostProcessor::timerCallback()
 {
     const auto nowMs = msNow();
 
+    // the host does not call processBlock (idle track): keep the device in step from here, 50 Hz
+    if (prepared && (++idleTick & 1) == 0 && nowMs - lastAudioMs.load() > 200 && processLock.tryEnter())
+    {
+        idleAudio.clear();
+        idleMidi.clear();
+        processInternal (idleAudio, idleMidi, true);
+        processLock.exit();
+    }
+
     if (learnSlot.load() >= 0 && learnStage.load() == 1)
         learnFinish();
 
     if (dawMode.load())
         if (auto* d = dynamic_cast<DawTrackInstrument*> (inner.get())) d->setLearning (learnRow.load() >= 0);
+
+    // Cubase Quick Controls: the hand on fader k -> touch of Quick Control k (automation Touch / Latch)
+    if (quickControls.load())
+        for (int f = 0; f < kNumFaders; ++f)
+            if (const bool t = hwTouched[f].load(); t != qcTouchSent[f])
+            {
+                qcTouchSent[f] = t;
+                port->sendQuickControlTouch (f, t);
+            }
 
     // Learn param: a synth knob moved
     if (learnRow.load() >= 0)
@@ -1477,6 +1517,7 @@ void LinkHostProcessor::timerCallback()
             {
                 begin();
                 echoValue14[i] = v;
+                motorSent14[i] = v;   // the fader is physically there
                 setSlotValueFromDevice (i, (float) v / 16383.0f);
             }
         }

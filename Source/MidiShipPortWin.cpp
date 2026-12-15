@@ -495,12 +495,11 @@ bool MidiShipPort::hostScriptPortFound() const
     return win->selOut != nullptr;
 }
 
-void MidiShipPort::sendQuickControl (int k, int value14)
+void MidiShipPort::sendToHostScript (const uint8_t* bytes, int n)
 {
-    if (k < 0 || k > 15) return;
+    if (n <= 0) return;
     const juce::ScopedLock sl (win->devLock);
-    if (win->selOut != nullptr)
-        win->selOut->sendMessageNow (juce::MidiMessage::pitchWheel (k + 1, juce::jlimit (0, 16383, value14)));
+    if (win->selOut != nullptr) win->selOut->sendMessageNow (juce::MidiMessage (bytes, n));
 }
 
 void MidiShipPort::enableSurface() {}   // Logic's Mackie surface: macOS only

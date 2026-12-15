@@ -37,6 +37,16 @@ for (var k = 0; k < SLOTS; ++k) {
 }
 driver.mSurface.makeLabelField(0, 6, 10, 1)
 
+// The hand on MidiShip-M fader k (Link Host sends Note On 104+k, channel 1): Cubase treats the control as touched,
+// so automation Touch / Latch write while the fader is held and stop when it is released (API 1.1+)
+for (var k = 0; k < 4; ++k) {
+    if (controls[k].mSurfaceValue.mTouchState) {
+        var touch = driver.mSurface.makeCustomValueVariable('touch' + (k + 1))
+        touch.mMidiBinding.setInputPort(midiInput).bindToNote(0, 104 + k)
+        controls[k].mSurfaceValue.mTouchState.bindTo(touch)
+    }
+}
+
 var page = driver.mMapping.makePage('Selected track')
 var selectedTrack = page.mHostAccess.mTrackSelection.mMixerChannel
 

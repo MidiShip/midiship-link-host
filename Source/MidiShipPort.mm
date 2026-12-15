@@ -420,17 +420,15 @@ void MidiShipPort::pumpHostPort()
     hostDest = (uint32_t) findHostDestination (name);
 }
 
-void MidiShipPort::sendQuickControl (int k, int value14)
+void MidiShipPort::sendToHostScript (const uint8_t* bytes, int n)
 {
     auto dest = (MIDIEndpointRef) hostDest.load();
     if (dest == 0) dest = findHostDestination (getHostPortName());
-    if (dest == 0 || outPort == 0 || k < 0 || k > 15) return;
-    value14 = juce::jlimit (0, 16383, value14);
-    const Byte b[3] = { (Byte) (0xE0 | k), (Byte) (value14 & 0x7F), (Byte) (value14 >> 7) };
+    if (dest == 0 || outPort == 0 || n <= 0 || n > 64) return;
     alignas (8) Byte buf[256];
     auto* list = reinterpret_cast<MIDIPacketList*> (buf);
     auto* pkt = MIDIPacketListInit (list);
-    if (MIDIPacketListAdd (list, sizeof (buf), pkt, 0, 3, b) != nullptr)
+    if (MIDIPacketListAdd (list, sizeof (buf), pkt, 0, (ByteCount) n, bytes) != nullptr)
         MIDISend ((MIDIPortRef) outPort, dest, list);
 }
 

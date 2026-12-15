@@ -113,7 +113,11 @@ public:
     void useDawInstrument();                       // message thread
     bool isDawInstrument() const noexcept          { return dawMode.load(); }
     std::atomic<bool> dawMode { false };
-    std::atomic<bool> quickControls { false };     // DAW instrument via Cubase Quick Controls (always drives the device)
+    std::atomic<bool> quickControls { false };
+    bool qcTouchSent[kNumFaders] {};
+    bool motorDue[kNumSlots] {};   // a motor target held back while the fader was busy (touched / just moved by hand)
+    void deviceFaderForTest (int slot, int v7) { applyDeviceCC (deviceChannel(), deviceCcFor (slot), (uint8_t) v7); }
+     // DAW instrument via Cubase Quick Controls (always drives the device)
     bool hostIsCubase() const;
     bool cubaseForTest = false;
     juce::String instrumentName() const;
@@ -245,6 +249,14 @@ private:
     // --- hosted synth ---
     std::unique_ptr<juce::AudioPluginInstance> inner;   // changed only on the message thread under innerLock
     juce::SpinLock innerLock;
+    // Hosts that stop calling processBlock for an idle track (REAPER: track not armed, transport stopped) would
+    // leave the motors where they are when that track becomes the selected one. The timer then runs the device
+    // part of processBlock itself (no audio, no play head); processLock keeps it apart from the audio thread.
+    juce::SpinLock processLock;
+    juce::AudioBuffer<float> idleAudio { 2, 32 };
+    juce::MidiBuffer idleMidi;
+    int idleTick = 0;
+    void processInternal (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool idle);
     std::unique_ptr<SynthWindow> synthWindow;
     int  editorsOpen = 0;                                // message thread
     bool synthPosValid = false;                          // last synth window position (per instance, saved in state)

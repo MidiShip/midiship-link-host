@@ -39,6 +39,9 @@ public:
     // To the Cubase MIDI Remote script over "MidiShip Host Select": Quick Control k (0..4) = value 0..16383,
     // sent as pitch bend on MIDI channel k+1 (14 bit). Message thread.
     void sendQuickControl (int k, int value14);
+    // fader k touched / released (Cubase automation Touch mode): Note On 104+k, channel 1, velocity 127 / 0
+    void sendQuickControlTouch (int k, bool touched);
+    void sendToHostScript (const uint8_t* bytes, int n);
     bool hostScriptPortFound() const;
 
     // Port to the Cubase MIDI Remote script: any virtual port (loopMIDI, IAC bus, Windows MIDI Services).

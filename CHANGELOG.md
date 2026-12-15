@@ -7,6 +7,10 @@
   * Logic Pro: new **MidiShip Link Host (MIDI FX)** component for the MIDI FX slot — faders send CCs into the instrument;
   * Cubase/Nuendo: Quick Controls 1–5 of the selected track through the MIDI Remote script (updated script).
 * Windows: the device name "MidiShip" no longer matches the "MidiShip Host Select" port.
+* Logic: an automation jump (0 → max) right after the device reported its fader was lost and the motor stayed;
+  it is now sent as soon as the fader is free.
+* REAPER: selecting an idle track (not armed, transport stopped — REAPER does not process it) now moves the motors.
+* Cubase Quick Controls: fader touch goes to Cubase (automation Touch / Latch). Updated MIDI Remote script.
 * The port to the Cubase script may have any name (IAC, loopMIDI, Windows MIDI Services): found by the script's
   beacon and remembered; Settings → *Cubase link port* (Auto / port / Rescan). Updated MIDI Remote script.
 

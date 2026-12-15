@@ -114,7 +114,7 @@ struct FakeSynth : juce::AudioPluginInstance
 
 // Timeline jump: Value 1 jumps 0.20 -> 0.8137, then 1.5 s of "real" time (10.7 ms blocks + timer).
 // reassert: the host in Read sets the automation value again every block.
-static int jumpTest (bool cc14, bool reassert)
+static int jumpTest (bool cc14, bool reassert, float from = 0.2f, float to = 0.8137f)
 {
     LinkHostProcessor p;
     p.isolatedForTest = true;       // a real MidiShip-M (if connected) takes no part
@@ -136,15 +136,15 @@ static int jumpTest (bool cc14, bool reassert)
             juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
         }
     };
-    p.values[0]->setValueNotifyingHost (0.2f);
-    run (800, reassert ? 0.2f : -1.0f);
+    p.values[0]->setValueNotifyingHost (from);
+    run (800, reassert ? from : -1.0f);
     std::vector<LinkHostProcessor::MotorEvent> ev;
     p.drainMotorLog (ev);
     ev.clear();
 
     const double t0 = juce::Time::getMillisecondCounterHiRes();
-    p.values[0]->setValueNotifyingHost (0.8137f);   // jump
-    run (1500, reassert ? 0.8137f : -1.0f);
+    p.values[0]->setValueNotifyingHost (to);   // jump
+    run (1500, reassert ? to : -1.0f);
     p.drainMotorLog (ev);
     int n = 0;
     std::cout << "  jump " << (cc14 ? "14-bit" : "7-bit") << (reassert ? ", host re-asserts value" : ", flat automation") << ":";
@@ -222,13 +222,40 @@ int main()
         return vst3 > 0 ? 0 : 1;
     }
 
+    // ---- automation jump right after the device reported its fader (Logic: 0 -> max did not move the motor) ----
+    {
+        LinkHostProcessor p;
+        p.isolatedForTest = true;
+        p.followTrack = false;
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        auto run = [&] (int ms) { for (auto end = juce::Time::getMillisecondCounter() + (juce::uint32) ms; juce::Time::getMillisecondCounter() < end;)
+                                  { p.processBlock (buf, midi); juce::MessageManager::getInstance()->runDispatchLoopUntil (10); } };
+        p.values[0]->setValueNotifyingHost (0.0f);
+        run (300);
+        p.deviceFaderForTest (0, 0);   // the device reports its position
+        run (30);
+        std::vector<LinkHostProcessor::MotorEvent> ev;
+        p.drainMotorLog (ev);
+        ev.clear();
+        p.values[0]->setValueNotifyingHost (1.0f);   // automation jump, within 300 ms of the report
+        run (800);
+        p.drainMotorLog (ev);
+        bool sent = false;
+        for (auto& e : ev) sent = sent || (e.slot == 0 && e.v14 > 16000);
+        check (sent, "jump right after a fader report still reaches the motor (" + juce::String ((int) ev.size()) + " events)");
+        p.releaseResources();
+    }
+
     if (std::getenv ("LINKHOST_JUMP") != nullptr)
     {
         juce::ScopedJuceInitialiser_GUI g2;
         int worst = 0;
         for (bool c14 : { false, true })
             for (bool re : { false, true })
-                worst = juce::jmax (worst, jumpTest (c14, re));
+                worst = juce::jmax (worst, juce::jmax (jumpTest (c14, re), jumpTest (c14, re, 0.0f, 1.0f), jumpTest (c14, re, 1.0f, 0.0f)));
         std::cout << (worst == 1 ? "JUMP OK: one target per jump" : "JUMP: extra targets after a jump") << std::endl;
         const bool knob = knobTest();
         std::cout << (knob ? "KNOB OK: motor follows the synth knob smoothly" : "KNOB: motor lags/steps behind the synth knob") << std::endl;
@@ -494,6 +521,32 @@ int main()
         check (std::abs (proc.slotNorm (1) - 12000.0f / 16383.0f) < 1.0e-3f, "Cubase: Quick Control value from the host moves fader 2");
         proc.unloadInstrument();
         proc.cubaseForTest = false;
+    }
+
+    // ---- the host stops calling processBlock (REAPER: idle track): selecting the track still moves the motors ----
+    {
+        LinkHostProcessor a, b;
+        for (auto* x : { &a, &b })
+        {
+            x->isolatedForTest = true;
+            x->setRateAndBufferSizeDetails (48000.0, 512);
+            x->prepareToPlay (48000.0, 512);
+        }
+        a.values[0]->setValueNotifyingHost (0.2f);
+        b.values[0]->setValueNotifyingHost (0.7f);
+        a.port->claimOwner (&a);
+        pump (400);
+        std::vector<LinkHostProcessor::MotorEvent> ev;
+        b.drainMotorLog (ev);
+        ev.clear();
+        b.port->claimOwner (&b);   // like REAPER: the other track got selected, no processBlock calls
+        pump (400);
+        b.drainMotorLog (ev);
+        bool moved = false;
+        for (auto& e : ev) moved = moved || (e.slot == 0 && std::abs (e.v14 - juce::roundToInt (0.7f * 16383)) < 200);
+        check (moved, "idle track: becoming the selected one sends its fader values (" + juce::String ((int) ev.size()) + " events)");
+        a.releaseResources(); b.releaseResources();
+        proc.port->claimOwner (&proc);
     }
 
     // ---- Cubase script port with any name: found by the script's beacon ----

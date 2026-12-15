@@ -61,3 +61,18 @@ void MidiShipPort::setHostPortChoice (const juce::String& name)
     saveHostPortSettings();
     rescanHostPort();
 }
+
+void MidiShipPort::sendQuickControl (int k, int value14)
+{
+    if (k < 0 || k > 15) return;
+    value14 = juce::jlimit (0, 16383, value14);
+    const uint8_t b[3] = { (uint8_t) (0xE0 | k), (uint8_t) (value14 & 0x7F), (uint8_t) (value14 >> 7) };
+    sendToHostScript (b, 3);
+}
+
+void MidiShipPort::sendQuickControlTouch (int k, bool touched)
+{
+    if (k < 0 || k > 15) return;
+    const uint8_t b[3] = { 0x90, (uint8_t) (0x68 + k), (uint8_t) (touched ? 127 : 0) };
+    sendToHostScript (b, 3);
+}
