@@ -306,7 +306,15 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
                         if (d.name == name) { openHostPort (d); return name; }
                     return {};
                 }
-        if (probeUntilMs != 0 && juce::Time::getMillisecondCounter() > probeUntilMs) closeProbes();
+        // after 3 s close the probes, except on virtual ports (loopMIDI...): those keep listening, so the port is
+        // also found by an older script without the beacon, the first time it reports a selected track
+        if (probeUntilMs != 0 && juce::Time::getMillisecondCounter() > probeUntilMs)
+        {
+            for (auto& p : probes)
+                if (p.second != nullptr && ! looksVirtual (p.first)) { p.second->stop(); p.second.reset(); }
+            probes.erase (std::remove_if (probes.begin(), probes.end(), [] (auto& p) { return p.second == nullptr; }), probes.end());
+            probeUntilMs = 0;
+        }
         return {};
     }
 
