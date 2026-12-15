@@ -1,7 +1,9 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // MidiShip Link Host Select — MIDI Remote script for Cubase.
-// Talks to the MidiShip Link Host plug-in over the IAC bus "MidiShip Host Select":
+// Talks to the MidiShip Link Host plug-in over a virtual MIDI port (IAC bus / loopMIDI), by default named
+// "MidiShip Host Select" (any name works: the plug-in finds the port by the beacon below):
+//   beacon (every 2 s):   F0 7D 4D 53 48 01 F7
 //   selected track:       F0 7D 4D 53 50 <name, 7-bit ASCII> 00 <r hi> <r lo> <g hi> <g lo> <b hi> <b lo> F7
 //                         (colour as 4-bit nibbles; tells apart tracks with the same name)
 //      -> the plug-in on that track drives MidiShip-M
@@ -18,6 +20,7 @@ var driver = midiremote_api.makeDeviceDriver('midiship', 'link_host_select', 'Mi
 var midiInput = driver.mPorts.makeMidiInput('MidiShip Host Select')
 var midiOutput = driver.mPorts.makeMidiOutput('MidiShip Host Select')
 
+// auto-detected when the port is called "MidiShip Host Select"; any other name: choose it when adding the surface
 driver.makeDetectionUnit().detectPortPair(midiInput, midiOutput)
     .expectInputNameContains('MidiShip Host Select')
     .expectOutputNameContains('MidiShip Host Select')
@@ -100,7 +103,13 @@ selectedTrack.mOnColorChange = function (activeDevice, activeMapping, r, g, b, a
     selectionChanged()
 }
 
+var beaconAt = 0
 page.mOnIdle = function (activeDevice) {
+    // beacon: Link Host finds the script's port by it, whatever the virtual port is called
+    if (Date.now() >= beaconAt) {
+        beaconAt = Date.now() + 2000
+        midiOutput.sendMidi(activeDevice, [0xF0, 0x7D, 0x4D, 0x53, 0x48, 0x01, 0xF7])
+    }
     if (sendSelAt !== 0 && Date.now() >= sendSelAt && lastTitle !== null) {
         sendSelAt = 0
         sendTitle(activeDevice, lastTitle)

@@ -210,6 +210,7 @@ MidiShipPort::MidiShipPort()
                 if (auto* self = weak.get())
                 {
                     self->rescan();
+                    self->rescanHostPort();
                     if (self->onDevicesChanged) self->onDevicesChanged();
                 }
             });
@@ -234,12 +235,15 @@ MidiShipPort::MidiShipPort()
     // (F0 7D 4D 53 50 <name> F7). The bus exists before Cubase starts, unlike our own virtual ports.
     MIDIPortRef sp = 0;
     if (MIDIInputPortCreateWithBlock (c, CFSTR ("MidiShip Link Host Select In"), &sp,
-            ^(const MIDIPacketList* list, void*) {
+            ^(const MIDIPacketList* list, void* from) {
+                selectFrom = (uint32_t) (uintptr_t) from;   // the source (refCon given when connecting it)
                 midi1::selectIn.feed (list, [this] (const uint32_t* w, uint32_t n) { handleSelectWords (w, n); });
             }) == noErr)
         selectPort = sp;
 
+    loadHostPortSettings();
     rescan();
+    rescanHostPort();
 }
 
 MidiShipPort::~MidiShipPort()
@@ -352,19 +356,74 @@ void MidiShipPort::sendSysEx (const uint8_t* payload, size_t size)
         MIDISend ((MIDIPortRef) outPort, dest, pb.list());
 }
 
-static MIDIEndpointRef findHostSelectDestination()
+// Destination to the script: same name as the source it talks from (IAC bus, virtual port), else the default name
+static MIDIEndpointRef findHostDestination (const juce::String& name)
 {
-    for (ItemCount i = 0, n = MIDIGetNumberOfDestinations(); i < n; ++i)
-        if (auto d = MIDIGetDestination (i); endpointName (d).containsIgnoreCase ("MidiShip Host Select"))
-            return d;
+    for (auto want : { name, juce::String (MidiShipPort::kDefaultHostPort) })
+        if (want.isNotEmpty())
+            for (ItemCount i = 0, n = MIDIGetNumberOfDestinations(); i < n; ++i)
+                if (auto d = MIDIGetDestination (i); endpointName (d) == want)
+                    return d;
     return 0;
 }
 
-bool MidiShipPort::hostScriptPortFound() const { return findHostSelectDestination() != 0; }
+bool MidiShipPort::hostScriptPortFound() const { return findHostDestination (getHostPortName()) != 0; }
+
+juce::StringArray MidiShipPort::getHostPortCandidates() const
+{
+    juce::StringArray names;
+    for (ItemCount i = 0, n = MIDIGetNumberOfSources(); i < n; ++i)
+    {
+        auto s = MIDIGetSource (i);
+        if (s == (MIDIEndpointRef) connectedSource || s == (MIDIEndpointRef) surfaceSrc) continue;
+        if (endpointName (s).containsIgnoreCase ("MidiShip Link")) continue;
+        names.addIfNotAlreadyThere (endpointName (s));
+    }
+    return names;
+}
+
+void MidiShipPort::rescanHostPort (bool forget)
+{
+    if (forget)
+    {
+        {
+            std::lock_guard<std::mutex> g (lock);
+            hostLearned = {};
+        }
+        learnedSource = 0;
+        lastScriptSource = 0;
+        surfaceConnected = false;
+    }
+    const auto choice = getHostPortChoice();
+    MIDIEndpointRef only = 0;
+    if (choice.isNotEmpty())
+        for (ItemCount i = 0, n = MIDIGetNumberOfSources(); i < n && only == 0; ++i)
+            if (auto s = MIDIGetSource (i); endpointName (s) == choice) only = s;
+    hostOnlySource = choice.isNotEmpty() ? (only != 0 ? (uint32_t) only : 0xFFFFFFFFu) : 0u;
+    hostDest = (uint32_t) findHostDestination (getHostPortName());
+}
+
+void MidiShipPort::pumpHostPort()
+{
+    const auto src = lastScriptSource.load();
+    if (src == 0 || src == learnedSource) return;
+    learnedSource = src;
+    const auto name = endpointName ((MIDIEndpointRef) src);
+    if (name.isEmpty()) return;
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> g (lock);
+        changed = hostLearned != name;
+        hostLearned = name;
+    }
+    if (changed) saveHostPortSettings();
+    hostDest = (uint32_t) findHostDestination (name);
+}
 
 void MidiShipPort::sendQuickControl (int k, int value14)
 {
-    const auto dest = findHostSelectDestination();
+    auto dest = (MIDIEndpointRef) hostDest.load();
+    if (dest == 0) dest = findHostDestination (getHostPortName());
     if (dest == 0 || outPort == 0 || k < 0 || k > 15) return;
     value14 = juce::jlimit (0, 16383, value14);
     const Byte b[3] = { (Byte) (0xE0 | k), (Byte) (value14 & 0x7F), (Byte) (value14 >> 7) };
@@ -552,6 +611,7 @@ juce::String MidiShipPort::getSelectedStripName() const
 
 void MidiShipPort::pumpOwnership()
 {
+    pumpHostPort();
     if (! claimToPost.exchange (false) || notifyPostToken < 0) return;
     const auto o = owner.load();
     if (o == 0 || o == kExternal) return;
@@ -638,7 +698,7 @@ void MidiShipPort::rescan()
             auto s = MIDIGetSource (i);
             if (s == src || s == (MIDIEndpointRef) surfaceSrc) continue;
             if (endpointName (s).containsIgnoreCase ("MidiShip Link")) continue;
-            if (MIDIPortConnectSource ((MIDIPortRef) selectPort, s, nullptr) == noErr)
+            if (MIDIPortConnectSource ((MIDIPortRef) selectPort, s, (void*) (uintptr_t) s) == noErr)
                 selectSources.push_back ((uint32_t) s);
         }
         selectSource = selectSources.empty() ? 0 : selectSources.front();
@@ -663,6 +723,14 @@ void MidiShipPort::handleSelectWords (const uint32_t* words, uint32_t count)
         if (selectSx.size() < 256) selectSx.insert (selectSx.end(), b, b + n);
         if (st != 0 && st != 3) continue;
         const auto& d = selectSx;
+        if (isScriptSysEx (d.data(), d.size()))
+        {
+            // only from the chosen port; remember where the script talks from (Auto)
+            const auto from = selectFrom.load(), only = hostOnlySource.load();
+            if (only != 0 && from != only) { selectSx.clear(); continue; }
+            lastScriptSource = from;
+            if (d[3] == 0x48) { surfaceConnected = true; selectSx.clear(); continue; }   // beacon
+        }
         if (d.size() >= 7 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x51 && d[4] < kFeedbackSlots)
         {
             feedbackValue[d[4]] = ((int) d[5] << 7) | d[6];      // HOST_VALUE

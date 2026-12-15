@@ -108,6 +108,12 @@ Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниж�
    3. MIDI Remote → «+» (Add MIDI Controller Surface) → MidiShip → **MidiShip Link Host**, порты вход и выход —
       «IAC Driver MidiShip Host Select» (обычно Cubase находит их сам).
    Скрипт шлёт имя выбранного трека; Link Host на этом треке начинает вести MidiShip-M.
+
+   Виртуальный порт можно назвать **как угодно** (шина IAC, loopMIDI, Windows MIDI Services): Link Host находит его сам —
+   скрипт раз в 2 секунды шлёт короткий сигнал, и порт, по которому он пришёл, запоминается. С именем
+   *MidiShip Host Select* Cubase и порты для поверхности подставит сам, с другим именем выберите их вручную.
+   Settings → **Cubase link port**: *Auto* (по умолчанию), конкретный порт или *Rescan*. На экране Info сервисного
+   меню при связи со скриптом видно `Cubase: <порт>`.
    Если импорт кнопкой не сработает: скопировать `cubase/midiship_link_host_select.js` в
    `~/Documents/Steinberg/Cubase/MIDI Remote/Driver Scripts/Local/midiship/link_host_select/` и перезапустить Cubase.
 
@@ -144,7 +150,7 @@ Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниж�
 
 **Cubase на Windows — следование за выбранным треком.** Шины IAC в Windows нет, нужен виртуальный MIDI-порт:
 установите бесплатный [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) (или loopback-порт Windows MIDI
-Services в Windows 11) и создайте порт с именем ровно **MidiShip Host Select**. Затем MIDI Remote Manager → Import Script →
+Services в Windows 11) и создайте порт, лучше с именем **MidiShip Host Select** (подойдёт любое, см. раздел Cubase). Затем MIDI Remote Manager → Import Script →
 `MidiShip_LinkHost.midiremote` и добавьте поверхность с этим портом на вход и выход. Нужна Cubase 12 или новее.
 
 **REAPER** следует за выбранным треком сам. Logic Pro под Windows нет.

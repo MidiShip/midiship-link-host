@@ -41,6 +41,16 @@ public:
     void sendQuickControl (int k, int value14);
     bool hostScriptPortFound() const;
 
+    // Port to the Cubase MIDI Remote script: any virtual port (loopMIDI, IAC bus, Windows MIDI Services).
+    // Auto: the port on which the script's beacon (F0 7D 4D 53 48 v F7, every 2 s) or its messages arrive;
+    // remembered for the next start. A name = only that port. Message thread.
+    juce::String getHostPortName() const;          // connected/learned port, empty = none yet
+    juce::String getHostPortChoice() const;        // "" = Auto
+    void setHostPortChoice (const juce::String& name);
+    juce::StringArray getHostPortCandidates() const;   // input port names (not the device)
+    void rescanHostPort (bool forgetLearned = false);   // forget: search again (Auto)
+    static constexpr const char* kDefaultHostPort = "MidiShip Host Select";
+
     void addListener (Listener*);
     void removeListener (Listener*);
 
@@ -145,6 +155,18 @@ private:
     uint32_t client = 0, outPort = 0, inPort = 0;
     std::atomic<uint32_t> destination { 0 };
     std::atomic<int> inputStatus { 0 };
+    juce::String hostChoice, hostLearned;          // guarded by lock
+   #if JUCE_MAC && ! MSH_PORTABLE_MIDI
+    std::atomic<uint32_t> selectFrom { 0 }, lastScriptSource { 0 }, hostOnlySource { 0 }, hostDest { 0 };
+    uint32_t learnedSource = 0;
+    void pumpHostPort();
+   #endif
+    void loadHostPortSettings();
+    void saveHostPortSettings();
+    bool isScriptSysEx (const uint8_t* d, size_t n) const noexcept
+    {
+        return n >= 4 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && (d[3] == 0x48 || d[3] == 0x50 || d[3] == 0x51);
+    }
     uint32_t connectedSource = 0;
     int setupError = 0;   // OSStatus of creating the CoreMIDI client/ports (0 = ok)
 

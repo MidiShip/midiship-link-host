@@ -798,6 +798,19 @@ juce::PopupMenu DeviceView::settingsMenu()
     ports.addSeparator();
     ports.addItem (juce::String ("Refresh list"), [this] { proc.port->rescanNow(); });
     m.addSubMenu (juce::String ("MidiShip-M MIDI port"), ports);
+    {
+        // port to the Cubase MIDI Remote script: any virtual port; Auto finds it by the script's beacon
+        juce::PopupMenu host;
+        const auto choice = port.getHostPortChoice(), found = port.getHostPortName();
+        host.addItem (found.isNotEmpty() && port.surfaceHandshake() ? "Auto (found: " + found + ")" : juce::String ("Auto"),
+                      true, choice.isEmpty(), [this] { proc.port->setHostPortChoice ({}); });
+        host.addSeparator();
+        for (auto& n : port.getHostPortCandidates())
+            host.addItem (n, true, n == choice, [this, n] { proc.port->setHostPortChoice (n); });
+        host.addSeparator();
+        host.addItem (juce::String ("Rescan"), [this] { proc.port->rescanHostPort (true); });
+        m.addSubMenu (juce::String ("Cubase link port"), host);
+    }
     m.addSeparator();
 
     for (int i = 0; i < kNumSlots; ++i)

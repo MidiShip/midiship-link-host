@@ -70,7 +70,8 @@ target_sources(MidiShipLinkHost PRIVATE
     ${MSH_PORT_SRC}
     Source/PluginScanner.cpp
     Source/ReaperHost.cpp
-    Source/DawInstrument.cpp)
+    Source/DawInstrument.cpp
+    Source/MidiShipPortCommon.cpp)
 
 # VST3 SDK interfaces (REAPER extension in ReaperHost.cpp)
 target_include_directories(MidiShipLinkHost PRIVATE
@@ -125,7 +126,8 @@ if (APPLE)
         ${MSH_PORT_SRC}
         Source/PluginScanner.cpp
         Source/ReaperHost.cpp
-        Source/DawInstrument.cpp)
+        Source/DawInstrument.cpp
+    Source/MidiShipPortCommon.cpp)
     target_include_directories(MidiShipLinkHostFX PRIVATE
         ${JUCE_SOURCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK)
     target_compile_definitions(MidiShipLinkHostFX PUBLIC
@@ -157,7 +159,8 @@ target_sources(LinkHostTest PRIVATE
     ${MSH_PORT_SRC}
     Source/PluginScanner.cpp
     Source/ReaperHost.cpp
-    Source/DawInstrument.cpp)
+    Source/DawInstrument.cpp
+    Source/MidiShipPortCommon.cpp)
 target_include_directories(LinkHostTest PRIVATE
     ${JUCE_SOURCE_DIR}/modules/juce_audio_processors_headless/format_types/VST3_SDK)
 target_compile_definitions(LinkHostTest PRIVATE

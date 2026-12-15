@@ -7,6 +7,8 @@
   * Logic Pro: new **MidiShip Link Host (MIDI FX)** component for the MIDI FX slot — faders send CCs into the instrument;
   * Cubase/Nuendo: Quick Controls 1–5 of the selected track through the MIDI Remote script (updated script).
 * Windows: the device name "MidiShip" no longer matches the "MidiShip Host Select" port.
+* The port to the Cubase script may have any name (IAC, loopMIDI, Windows MIDI Services): found by the script's
+  beacon and remembered; Settings → *Cubase link port* (Auto / port / Rescan). Updated MIDI Remote script.
 
 ## 1.1.0 (beta)
 * **Windows 10/11 (64-bit), VST3** — first beta. Installer (Inno Setup) built by GitHub Actions.

@@ -202,6 +202,10 @@ static bool knobTest()
 int main()
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    // the Cubase port choice is kept in a test folder, not in the user's settings
+    const auto settingsDir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("linkhost-test-settings");
+    settingsDir.deleteRecursively();
+    setenv ("LINKHOST_SETTINGS_DIR", settingsDir.getFullPathName().toRawUTF8(), 1);
     std::cout << "MidiShip Link Host test" << std::endl;
 
     if (std::getenv ("LINKHOST_SCAN") != nullptr)   // separate mode: VST3 scan (user cache)
@@ -490,6 +494,27 @@ int main()
         check (std::abs (proc.slotNorm (1) - 12000.0f / 16383.0f) < 1.0e-3f, "Cubase: Quick Control value from the host moves fader 2");
         proc.unloadInstrument();
         proc.cubaseForTest = false;
+    }
+
+    // ---- Cubase script port with any name: found by the script's beacon ----
+    {
+        auto vport = juce::MidiOutput::createNewDevice ("LinkHostTest virtual");
+        check (vport != nullptr, "test virtual port created");
+        if (vport != nullptr)
+        {
+            const uint8_t beacon[] = { 0x7D, 0x4D, 0x53, 0x48, 0x01 };
+            proc.port->rescanHostPort (true);
+            for (int t = 0; t < 12 && proc.port->getHostPortName() != "LinkHostTest virtual"; ++t)
+            {
+                pump (250);
+                if (t == 2) proc.port->rescanHostPort (true);   // the new port is in the device list now
+                vport->sendMessageNow (juce::MidiMessage::createSysExMessage (beacon, (int) sizeof (beacon)));
+            }
+            check (proc.port->getHostPortName() == "LinkHostTest virtual" && proc.port->surfaceHandshake(),
+                   "Cubase link port found by the beacon (" + proc.port->getHostPortName() + ")");
+            check (settingsDir.getChildFile ("cubase-port.xml").loadFileAsString().contains ("LinkHostTest virtual"),
+                   "Cubase link port remembered");
+        }
     }
     proc.releaseResources();
 
