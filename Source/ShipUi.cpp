@@ -201,6 +201,12 @@ void ShipUi::drawInfo()
     setCursor (0, 5); print (hw);
     static const char* httpText[] = { "-", "ok", "error", "..." };
     setCursor (0, 6);
+    if (proc.deviceIp.isEmpty() && proc.port->surfaceHandshake() && proc.port->getHostPortName().isNotEmpty())
+    {
+        // Cubase: the track the script reports as selected / this plug-in's own track (they must match to switch)
+        print ("Sel:" + oledAscii (proc.port->getSelectedStripName()).substring (0, 8) + " Me:" + oledAscii (proc.getTrackNameForUi()).substring (0, 6));
+    }
+    else
     print (proc.deviceIp.isEmpty() ? juce::String ("Wi-Fi: off")
                                    : "Wi-Fi: " + juce::String (httpText[juce::jlimit (0, 3, proc.httpState->load())]));
     if (proc.followSurface.load())

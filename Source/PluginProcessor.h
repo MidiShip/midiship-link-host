@@ -199,6 +199,7 @@ public:
     void claimByUser() noexcept          { if (followTrack.load()) port->claimOwner (this); }
     std::atomic<bool> followSurface { true };
     // AU in REAPER: REAPER gives its API (IsTrackSelected) to VST3 only, so this instance cannot follow the selected track
+    juce::String getTrackNameForUi() const { return trackName; }
     bool reaperWithoutTrackInfo() const { return reaperHost == nullptr && wrapperType == wrapperType_AudioUnit && juce::PluginHostType().isReaper(); }
     uint32_t seenSurfaceSeq = 0;
     juce::String surfaceAlias;
