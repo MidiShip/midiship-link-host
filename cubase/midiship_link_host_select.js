@@ -3,7 +3,8 @@
 // MidiShip Link Host Select — MIDI Remote script for Cubase.
 // Talks to the MidiShip Link Host plug-in over a virtual MIDI port (IAC bus / loopMIDI), by default named
 // "MidiShip Host Select" (any name works: the plug-in finds the port by the beacon below):
-//   beacon (every 2 s):   F0 7D 4D 53 48 01 F7
+//   beacon:               F0 7D 4D 53 48 01 F7   (3 times after activation, then only as the answer to
+//                         the plug-in's query F0 7D 4D 53 49 01 F7 — no constant traffic)
 //   selected track:       F0 7D 4D 53 50 <name, 7-bit ASCII> 00 <r hi> <r lo> <g hi> <g lo> <b hi> <b lo> F7
 //                         (colour as 4-bit nibbles; tells apart tracks with the same name)
 //      -> the plug-in on that track drives MidiShip-M
@@ -113,11 +114,20 @@ selectedTrack.mOnColorChange = function (activeDevice, activeMapping, r, g, b, a
     selectionChanged()
 }
 
-var beaconAt = 0
+// beacon: Link Host finds the script's port by it, whatever the virtual port is called
+var beaconLeft = 3, beaconAt = 0
+midiInput.mOnSysex = function (activeDevice, data) {
+    // the plug-in asks "where are you?" (it opened the port or Rescan): answer once
+    var o = data[0] === 0xF0 ? 1 : 0
+    if (data.length >= o + 4 && data[o] === 0x7D && data[o + 1] === 0x4D && data[o + 2] === 0x53 && data[o + 3] === 0x49) {
+        beaconLeft = Math.max(beaconLeft, 1)
+        beaconAt = 0
+    }
+}
 page.mOnIdle = function (activeDevice) {
-    // beacon: Link Host finds the script's port by it, whatever the virtual port is called
-    if (Date.now() >= beaconAt) {
-        beaconAt = Date.now() + 2000
+    if (beaconLeft > 0 && Date.now() >= beaconAt) {
+        --beaconLeft
+        beaconAt = Date.now() + 1500
         midiOutput.sendMidi(activeDevice, [0xF0, 0x7D, 0x4D, 0x53, 0x48, 0x01, 0xF7])
     }
     if (sendSelAt !== 0 && Date.now() >= sendSelAt && lastTitle !== null) {
@@ -132,5 +142,7 @@ page.mOnIdle = function (activeDevice) {
 }
 
 page.mOnActivate = function (activeDevice) {
+    beaconLeft = 3
+    beaconAt = 0
     if (lastTitle !== null) sendTitle(activeDevice, lastTitle)
 }

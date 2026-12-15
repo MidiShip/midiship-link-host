@@ -42,6 +42,8 @@ public:
     // fader k touched / released (Cubase automation Touch mode): Note On 104+k, channel 1, velocity 127 / 0
     void sendQuickControlTouch (int k, bool touched);
     void sendToHostScript (const uint8_t* bytes, int n);
+    // "where are you?" to the Cubase script: it answers with its beacon (F0 7D 4D 53 48 01 F7). Never to the device.
+    static constexpr uint8_t kHostQuery[] = { 0xF0, 0x7D, 0x4D, 0x53, 0x49, 0x01, 0xF7 };
     bool hostScriptPortFound() const;
 
     // Port to the Cubase MIDI Remote script: any virtual port (loopMIDI, IAC bus, Windows MIDI Services).

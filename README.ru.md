@@ -110,7 +110,8 @@ Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниж�
    Скрипт шлёт имя выбранного трека; Link Host на этом треке начинает вести MidiShip-M.
 
    Виртуальный порт можно назвать **как угодно** (шина IAC, loopMIDI, Windows MIDI Services): Link Host находит его сам —
-   скрипт раз в 2 секунды шлёт короткий сигнал, и порт, по которому он пришёл, запоминается. С именем
+   плагин спрашивает виртуальные порты, скрипт отвечает (и сам отзывается при запуске Cubase), порт запоминается.
+   Постоянного обмена нет, на прибор эти сообщения не уходят. С именем
    *MidiShip Host Select* Cubase и порты для поверхности подставит сам, с другим именем выберите их вручную.
    Settings → **Cubase link port**: *Auto* (по умолчанию), конкретный порт или *Rescan*. На экране Info сервисного
    меню при связи со скриптом видно `Cubase: <порт>`.
@@ -118,8 +119,10 @@ Windows 10/11 64-bit (VST3, бета) — см. раздел «Windows» ниж�
    `~/Documents/Steinberg/Cubase/MIDI Remote/Driver Scripts/Local/midiship/link_host_select/` и перезапустить Cubase.
 
 ### REAPER
-1. Insert → Virtual instrument → **VST3i: MidiShip Link Host** (или AUi).
-2. Follow track работает сам: плагин спрашивает REAPER, выделен ли его трек.
+1. Insert → Virtual instrument → **VST3i: MidiShip Link Host**. Именно **VST3**: REAPER сообщает, выделен ли трек,
+   только VST3-плагинам. AU-версия (AUi) в REAPER за выбором трека не следит — на экране Info тогда
+   видно `REAPER AU: use VST3`.
+2. Follow track работает сам (Follow selected track включён по умолчанию): плагин спрашивает REAPER, выделен ли его трек.
 
 ## Источник инструмента: синт внутри или инструмент DAW
 Правая кнопка → **Instrument source**:

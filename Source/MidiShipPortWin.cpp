@@ -219,6 +219,12 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         return false;
     }
 
+    // MidiShip-M itself (its USB names), never sent a query
+    static bool looksLikeDevice (const juce::String& n)
+    {
+        return n.containsIgnoreCase ("TinyUSB") || (n.containsIgnoreCase ("MidiShip") && ! isVirtualPortName (n));
+    }
+
     static juce::MidiDeviceInfo pairedOutput (const juce::Array<juce::MidiDeviceInfo>& outs, const juce::String& inName)
     {
         for (auto& d : outs) if (d.name == inName) return d;
@@ -238,8 +244,14 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         if (i.identifier.isEmpty()) return;
         if ((selIn = juce::MidiInput::openDevice (i.identifier, this)) != nullptr) { selIn->start(); selInId = i.identifier; selName = i.name; }
         const auto o = pairedOutput (juce::MidiOutput::getAvailableDevices(), i.name);
-        if (o.identifier.isNotEmpty() && (selOut = juce::MidiOutput::openDevice (o.identifier)) != nullptr) selOutId = o.identifier;
+        if (o.identifier.isNotEmpty() && o.identifier != outId && (selOut = juce::MidiOutput::openDevice (o.identifier)) != nullptr)
+        {
+            selOutId = o.identifier;
+            selOut->sendMessageNow (hostQuery());   // the script answers with its beacon
+        }
     }
+
+    static juce::MidiMessage hostQuery() { return juce::MidiMessage (MidiShipPort::kHostQuery, (int) sizeof (MidiShipPort::kHostQuery)); }
 
     void closeProbes()
     {
@@ -266,11 +278,17 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         juce::Array<juce::MidiDeviceInfo> first, rest;
         for (auto& d : ins)
             if (d.identifier != inId) (looksVirtual (d.name) ? first : rest).add (d);
+        const auto outs = juce::MidiOutput::getAvailableDevices();
         for (auto& d : (first.isEmpty() ? rest : first))
             if (auto p = juce::MidiInput::openDevice (d.identifier, this))
             {
                 p->start();
                 probes.emplace_back (d.name, std::move (p));
+                // ask the script on this port to answer; only virtual ports, never the device
+                if (looksVirtual (d.name) && ! looksLikeDevice (d.name))
+                    if (const auto o = pairedOutput (outs, d.name); o.identifier.isNotEmpty() && o.identifier != outId)
+                        if (auto q = juce::MidiOutput::openDevice (o.identifier))
+                            q->sendMessageNow (hostQuery());
             }
         probeUntilMs = probes.empty() ? 0 : juce::Time::getMillisecondCounter() + 3000;
     }

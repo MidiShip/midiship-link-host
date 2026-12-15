@@ -382,6 +382,32 @@ juce::StringArray MidiShipPort::getHostPortCandidates() const
     return names;
 }
 
+// A port made by an app (no hardware entity) or an IAC bus: the only places a query may go
+static bool isVirtualDestination (MIDIEndpointRef d)
+{
+    MIDIEntityRef ent = 0;
+    if (MIDIEndpointGetEntity (d, &ent) != noErr || ent == 0) return true;
+    MIDIDeviceRef dev = 0;
+    if (MIDIEntityGetDevice (ent, &dev) != noErr || dev == 0) return true;
+    CFStringRef owner = nullptr;
+    bool iac = false;
+    if (MIDIObjectGetStringProperty (dev, kMIDIPropertyDriverOwner, &owner) == noErr && owner != nullptr)
+    {
+        iac = juce::String::fromCFString (owner).containsIgnoreCase ("IACDriver");
+        CFRelease (owner);
+    }
+    return iac;
+}
+
+static void sendQueryTo (uint32_t outPort, MIDIEndpointRef dest)
+{
+    alignas (8) Byte buf[256];
+    auto* list = reinterpret_cast<MIDIPacketList*> (buf);
+    auto* pkt = MIDIPacketListInit (list);
+    if (MIDIPacketListAdd (list, sizeof (buf), pkt, 0, sizeof (MidiShipPort::kHostQuery), MidiShipPort::kHostQuery) != nullptr)
+        MIDISend ((MIDIPortRef) outPort, dest, list);
+}
+
 void MidiShipPort::rescanHostPort (bool forget)
 {
     if (forget)
@@ -401,6 +427,21 @@ void MidiShipPort::rescanHostPort (bool forget)
             if (auto s = MIDIGetSource (i); endpointName (s) == choice) only = s;
     hostOnlySource = choice.isNotEmpty() ? (only != 0 ? (uint32_t) only : 0xFFFFFFFFu) : 0u;
     hostDest = (uint32_t) findHostDestination (getHostPortName());
+
+    // ask the script to answer (it no longer sends its beacon all the time): the known port, or (Auto, nothing
+    // known) every virtual port / IAC bus. Never the device, never our own ports.
+    if (outPort == 0) return;
+    const auto dev = (MIDIEndpointRef) destination.load (std::memory_order_acquire);
+    if (const auto known = (MIDIEndpointRef) hostDest.load(); known != 0 && known != dev)
+        sendQueryTo (outPort, known);
+    else if (choice.isEmpty())
+        for (ItemCount i = 0, n = MIDIGetNumberOfDestinations(); i < n; ++i)
+        {
+            auto d = MIDIGetDestination (i);
+            const auto name = endpointName (d);
+            if (d == dev || name.containsIgnoreCase ("MidiShip Link") || name.containsIgnoreCase ("MidiShip-M")) continue;
+            if (isVirtualDestination (d)) sendQueryTo (outPort, d);
+        }
 }
 
 void MidiShipPort::pumpHostPort()

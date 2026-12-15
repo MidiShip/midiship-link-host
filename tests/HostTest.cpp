@@ -549,26 +549,41 @@ int main()
         proc.port->claimOwner (&proc);
     }
 
-    // ---- Cubase script port with any name: found by the script's beacon ----
+    // ---- Cubase script port with any name: the plug-in asks, the script (stub) answers with its beacon ----
     {
-        auto vport = juce::MidiOutput::createNewDevice ("LinkHostTest virtual");
-        check (vport != nullptr, "test virtual port created");
-        if (vport != nullptr)
+        struct ScriptStub : juce::MidiInputCallback
         {
-            const uint8_t beacon[] = { 0x7D, 0x4D, 0x53, 0x48, 0x01 };
-            proc.port->rescanHostPort (true);
-            for (int t = 0; t < 12 && proc.port->getHostPortName() != "LinkHostTest virtual"; ++t)
+            std::unique_ptr<juce::MidiOutput> out;
+            std::atomic<int> queries { 0 };
+            void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
             {
-                pump (250);
-                if (t == 2) proc.port->rescanHostPort (true);   // the new port is in the device list now
-                vport->sendMessageNow (juce::MidiMessage::createSysExMessage (beacon, (int) sizeof (beacon)));
+                const auto* d = m.getSysExData();
+                if (m.isSysEx() && m.getSysExDataSize() >= 4 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x49)
+                {
+                    ++queries;
+                    const uint8_t beacon[] = { 0x7D, 0x4D, 0x53, 0x48, 0x01 };
+                    if (out) out->sendMessageNow (juce::MidiMessage::createSysExMessage (beacon, (int) sizeof (beacon)));
+                }
             }
+        } stub;
+        stub.out = juce::MidiOutput::createNewDevice ("LinkHostTest virtual");
+        auto stubIn = juce::MidiInput::createNewDevice ("LinkHostTest virtual", &stub);
+        check (stub.out != nullptr && stubIn != nullptr, "test virtual port created");
+        if (stub.out != nullptr && stubIn != nullptr)
+        {
+            stubIn->start();
+            pump (300);
+            proc.port->rescanHostPort (true);   // like Rescan: query goes out, the stub answers
+            for (int t = 0; t < 16 && proc.port->getHostPortName() != "LinkHostTest virtual"; ++t) pump (250);
+            check (stub.queries.load() > 0, "query reached the script port (" + juce::String (stub.queries.load()) + ")");
             check (proc.port->getHostPortName() == "LinkHostTest virtual" && proc.port->surfaceHandshake(),
-                   "Cubase link port found by the beacon (" + proc.port->getHostPortName() + ")");
+                   "Cubase link port found by the answer (" + proc.port->getHostPortName() + ")");
             check (settingsDir.getChildFile ("cubase-port.xml").loadFileAsString().contains ("LinkHostTest virtual"),
                    "Cubase link port remembered");
+            stubIn->stop();
         }
     }
+
     proc.releaseResources();
 
     // the built VST3 and AU load as instruments

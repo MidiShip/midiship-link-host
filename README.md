@@ -70,13 +70,17 @@ The MIDI Remote script (follow selected track) needs Cubase 12 or later.
    3. MIDI Remote → *Add MIDI Controller Surface* → MidiShip → **MidiShip Link Host**, ports: IAC *MidiShip Host Select*.
 
    The virtual port may have **any name** (IAC bus, loopMIDI, Windows MIDI Services): Link Host finds it by itself —
-   the script sends a short signal every 2 s, and the port it arrives on is remembered. With the name
+   the plug-in asks the virtual ports, the script answers (and also announces itself when Cubase starts), and the
+   port is remembered — no constant traffic, nothing goes to the device. With the name
    *MidiShip Host Select* Cubase also picks the ports for the surface by itself; with another name choose them by hand.
    Settings → **Cubase link port**: *Auto* (default), a fixed port, or *Rescan*. The Info screen of the service menu
    shows `Cubase: <port>` when the script is connected.
 
 ### REAPER
-Insert **MidiShip Link Host** (VST3 or AU) on a track; track selection is followed automatically.
+Insert **VST3i: MidiShip Link Host** on a track; track selection is followed automatically (the plug-in asks
+REAPER whether its track is selected). **Use the VST3 version:** REAPER gives this information only to VST3
+plug-ins, so the AU version (AUi) in REAPER does not follow the selected track — the Info screen then shows
+`REAPER AU: use VST3`. Switch Follow selected track on (default).
 
 ## Instrument source: hosted plug-in or DAW instrument
 Right-click → **Instrument source**:

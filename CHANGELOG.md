@@ -10,6 +10,10 @@
 * Logic: an automation jump (0 → max) right after the device reported its fader was lost and the motor stayed;
   it is now sent as soon as the fader is free.
 * REAPER: selecting an idle track (not armed, transport stopped — REAPER does not process it) now moves the motors.
+* REAPER on macOS: track follow works with the VST3 version only (REAPER gives the AU version no track info);
+  the Info screen shows "REAPER AU: use VST3".
+* The Cubase script no longer sends its signal every 2 s: 3 times when it starts, then only when the plug-in asks
+  (on start-up with a known port, on Rescan). The query goes only to virtual ports / IAC buses, never to the device.
 * Cubase Quick Controls: fader touch goes to Cubase (automation Touch / Latch). Updated MIDI Remote script.
 * The port to the Cubase script may have any name (IAC, loopMIDI, Windows MIDI Services): found by the script's
   beacon and remembered; Settings → *Cubase link port* (Auto / port / Rescan). Updated MIDI Remote script.
