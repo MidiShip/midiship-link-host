@@ -117,6 +117,14 @@ public:
     bool qcTouchSent[kNumFaders] {};
     bool motorDue[kNumSlots] {};   // a motor target held back while the fader was busy (touched / just moved by hand)
     void deviceFaderForTest (int slot, int v7) { applyDeviceCC (deviceChannel(), deviceCcFor (slot), (uint8_t) v7); }
+    int deviceChannelForTest() const { return deviceChannel(); }
+    int deviceCcForTest (int slot) const { return deviceCcFor (slot); }
+    void deviceMidiForTest (uint8_t st, uint8_t d1, uint8_t d2)   // as from the device, also when isolated
+    {
+        const bool iso = isolatedForTest.exchange (false);
+        midiFromDevice (st, d1, d2);
+        isolatedForTest = iso;
+    }
      // DAW instrument via Cubase Quick Controls (always drives the device)
     bool hostIsCubase() const;
     bool cubaseForTest = false;

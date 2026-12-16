@@ -549,6 +549,51 @@ int main()
         proc.port->claimOwner (&proc);
     }
 
+    // ---- the hand moved the device faders (touch + CC + release go to every instance), then another track is
+    //      selected: its values must reach the motors (Windows: they did not, until a fader was moved in the window) ----
+    {
+        LinkHostProcessor a, b;
+        for (auto* x : { &a, &b })
+        {
+            x->isolatedForTest = true;
+            x->setRateAndBufferSizeDetails (48000.0, 512);
+            x->prepareToPlay (48000.0, 512);
+        }
+        a.values[0]->setValueNotifyingHost (0.2f);
+        b.values[0]->setValueNotifyingHost (0.7f);
+        a.port->claimOwner (&a);
+        pump (400);
+        const uint8_t ch = (uint8_t) a.deviceChannelForTest();
+        for (auto* x : { &a, &b }) x->deviceMidiForTest ((uint8_t) (0x90 | ch), 0x68, 127);   // touch fader 1
+        for (int v = 30; v <= 60; v += 10)
+        {
+            for (auto* x : { &a, &b }) x->deviceMidiForTest ((uint8_t) (0xB0 | ch), (uint8_t) a.deviceCcForTest (0), (uint8_t) v);
+            pump (30);
+        }
+        for (auto* x : { &a, &b }) x->deviceMidiForTest ((uint8_t) (0x90 | ch), 0x68, 0);   // release
+        pump (600);
+        std::vector<LinkHostProcessor::MotorEvent> ev;
+        b.drainMotorLog (ev);
+        ev.clear();
+        b.port->claimOwner (&b);   // another track selected
+        pump (500);
+        b.drainMotorLog (ev);
+        bool moved = false;
+        for (auto& e : ev) moved = moved || (e.slot == 0 && std::abs (e.v14 - juce::roundToInt (0.7f * 16383)) < 200);
+        check (moved, "after moving the device faders, selecting another track moves the motors (" + juce::String ((int) ev.size()) + " events)");
+        ev.clear();
+        a.drainMotorLog (ev);
+        ev.clear();
+        a.port->claimOwner (&a);   // and back
+        pump (500);
+        a.drainMotorLog (ev);
+        bool back = false;
+        for (auto& e : ev) back = back || (e.slot == 0 && std::abs (e.v14 - juce::roundToInt (60 / 127.0f * 16383)) < 300);
+        check (back, "and back to the first track (" + juce::String ((int) ev.size()) + " events)");
+        a.releaseResources(); b.releaseResources();
+        proc.port->claimOwner (&proc);
+    }
+
     // ---- Cubase through the device's Host port (firmware relay), with a stub device + stub firmware ----
     {
         bool realDevice = false;

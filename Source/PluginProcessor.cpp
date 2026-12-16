@@ -1098,7 +1098,13 @@ void LinkHostProcessor::processInternal (juce::AudioBuffer<float>& audio, juce::
     if (oseq != seenOwnerSeqAudio || driving != wasDriving)
     {
         if (driving && ! wasDriving)
-            for (int i = 0; i < kNumFaders; ++i) lastSent14[i] = -1;
+            for (int i = 0; i < kNumFaders; ++i)
+            {
+                lastSent14[i] = -1;
+                // the hand's last value is no echo any more: the motors stood on another track meanwhile
+                // (a fader moved by hand on this track, then another track and back: fader 1 stayed where it was)
+                echoValue14[i] = -1;
+            }
         seenOwnerSeqAudio = oseq;
         wasDriving = driving;
     }

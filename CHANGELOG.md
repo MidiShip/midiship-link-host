@@ -10,6 +10,8 @@
 * Logic: an automation jump (0 → max) right after the device reported its fader was lost and the motor stayed;
   it is now sent as soon as the fader is free.
 * REAPER: selecting an idle track (not armed, transport stopped — REAPER does not process it) now moves the motors.
+* Fix: a fader moved by hand on a track did not return to that track's value when the track was selected again
+  (the hand's last value was still taken as an echo); moving a fader in the window "fixed" it.
 * Simpler menus: the Settings submenu is gone. Device port, Cubase link, follow selected track and timing are
   automatic (old saved choices are ignored); the fader menu is Bind / Learn / Unbind; CC numbers, 14-bit CC,
   Send All CC and Info stay on the controller itself (hold the encoder / 10 clicks).
