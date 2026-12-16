@@ -425,7 +425,7 @@ void MidiShipPort::rescanHostPort (bool forget)
     if (choice.isNotEmpty())
         for (ItemCount i = 0, n = MIDIGetNumberOfSources(); i < n && only == 0; ++i)
             if (auto s = MIDIGetSource (i); endpointName (s) == choice) only = s;
-    hostOnlySource = choice.isNotEmpty() ? (only != 0 ? (uint32_t) only : 0xFFFFFFFFu) : 0u;
+    hostOnlySource = only != 0 ? (uint32_t) only : 0u;   // the chosen port is missing: accept the script from any port
     hostDest = (uint32_t) findHostDestination (getHostPortName());
 
     // ask the script to answer (it no longer sends its beacon all the time): the known port, or (Auto, nothing

@@ -420,11 +420,11 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     {
         closeProbes();
         const auto ins = juce::MidiInput::getAvailableDevices();
-        // nothing chosen or learned yet: the default name is taken right away (also works with an older script without the beacon)
-        const auto want = choice.isNotEmpty() ? choice : (learned.isNotEmpty() ? learned : juce::String (MidiShipPort::kDefaultHostPort));
-        for (auto& d : ins)
-            if (want.isNotEmpty() && d.name == want && d.identifier != inId) { openHostPort (d); return; }
-        if (choice.isNotEmpty()) { openHostPort ({}); return; }   // the chosen port is not there (yet)
+        // the chosen port first; if it is not there (renamed / deleted in loopMIDI), the learned one, the default name
+        // (also works with an older script without the beacon), then the search as with Auto
+        for (const auto& want : { choice, learned, juce::String (MidiShipPort::kDefaultHostPort) })
+            for (auto& d : ins)
+                if (want.isNotEmpty() && d.name == want && d.identifier != inId) { openHostPort (d); return; }
         if (hostOpen())
         {
             for (auto& d : ins) if (d.identifier == selInId) return;   // still there
