@@ -41,7 +41,16 @@ public:
     void sendQuickControl (int k, int value14);
     // fader k touched / released (Cubase automation Touch mode): Note On 104+k, channel 1, velocity 127 / 0
     void sendQuickControlTouch (int k, bool touched);
-    void sendToHostScript (const uint8_t* bytes, int n);
+    void sendToHostScript (const uint8_t* bytes, int n);   // through the device's Host port or a virtual port
+    // MidiShip-M with the Host port (firmware host-port relay): the Cubase surface uses "MidiShip-M Host"
+    // (Windows: "MIDIIN2 (MidiShip-M)" / "MIDIOUT2 (MidiShip-M)"); the device passes messages between it and us.
+    static bool isDeviceHostPortName (const juce::String& n)
+    {
+        return n.containsIgnoreCase ("MidiShip-M Host")
+            || ((n.startsWithIgnoreCase ("MIDIIN2 (") || n.startsWithIgnoreCase ("MIDIOUT2 (")) && n.containsIgnoreCase ("MidiShip"));
+    }
+    bool hostViaDevice() const;                    // Auto (or the Host port chosen) and the device has it
+    juce::String getDeviceHostPortName() const;
     // diagnostics (Info screen): what arrives on the Cubase script port
     std::atomic<int> hostRxAll { 0 }, hostRxSysEx { 0 }, hostRxScript { 0 }, hostLastSx { -1 };
     bool hostPortOpen() const;
@@ -213,8 +222,11 @@ private:
    #if ! JUCE_MAC || MSH_PORTABLE_MIDI
     struct WinImpl;                          // Windows: devices, sender thread, owner file
     std::unique_ptr<WinImpl> win;
-    void handleSelectSysEx (const uint8_t* d, size_t n);   // "MidiShip Host Select" SysEx without F0/F7
    #endif
+    void handleSelectSysEx (const uint8_t* d, size_t n);   // the script's SysEx without F0/F7
+    bool handleDeviceScriptSysEx (const uint8_t* d, size_t n);   // from the device (Host port relay): true = used
+    void sendToHostScriptPort (const uint8_t* bytes, int n);    // over the virtual port
+    juce::String deviceHostName;             // guarded by lock; empty = the device has no Host port
 
     juce::WeakReference<MidiShipPort> selfRef;
 

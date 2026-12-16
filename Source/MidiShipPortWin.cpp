@@ -251,6 +251,9 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
             adopt.compare_exchange_strong (expected, source);   // the message thread takes it over
             return;
         }
+        // the Cubase script through the device's Host port (relayed by the firmware): not for the listeners
+        if (msg.isSysEx() && port.handleDeviceScriptSysEx (msg.getSysExData(), (size_t) msg.getSysExDataSize()))
+            return;
         std::lock_guard<std::mutex> g (port.lock);
         if (msg.isSysEx())
         {
@@ -290,7 +293,10 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     {
         // exact name > starts with > contains; "MidiShip" must not pick the "MidiShip Host Select" port
         const bool sel = wanted.containsIgnoreCase (kSelectPortName);
-        const auto ok = [sel] (const juce::MidiDeviceInfo& d) { return sel || ! d.name.containsIgnoreCase (kSelectPortName); };
+        const auto ok = [sel] (const juce::MidiDeviceInfo& d)
+        {
+            return sel || (! d.name.containsIgnoreCase (kSelectPortName) && ! MidiShipPort::isDeviceHostPortName (d.name));
+        };
         for (auto& d : list) if (ok (d) && d.name.equalsIgnoreCase (wanted)) return d;
         for (auto& d : list) if (ok (d) && d.name.startsWithIgnoreCase (wanted)) return d;
         for (auto& d : list) if (ok (d) && d.name.containsIgnoreCase (wanted)) return d;
@@ -312,7 +318,8 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         for (auto& d : list) if (d.name == other.name) return d;               // same name
         const auto key = deviceKey (other.identifier);
         if (key.length() > 8)
-            for (auto& d : list) if (deviceKey (d.identifier) == key) return d; // same USB device
+            for (auto& d : list)
+                if (deviceKey (d.identifier) == key && ! MidiShipPort::isDeviceHostPortName (d.name)) return d;   // same USB device, main port
         return {};
     }
 
@@ -332,6 +339,7 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         for (auto n : { wanted, juce::String ("MidiShip-M"), juce::String ("MidiShip"), juce::String ("TinyUSB MIDI") })
             if (n.isNotEmpty())
                 if (auto d = findDevice (list, n); d.identifier.isNotEmpty() && ! isVirtualPortName (d.name)
+                                                   && ! MidiShipPort::isDeviceHostPortName (d.name)   // its second (Host) port
                                                    && (hostPort.isEmpty() || d.name != hostPort))   // the Cubase script's port
                     return d;
         return {};
@@ -353,6 +361,14 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         if (i.identifier != inId)    { if (in) in->stop(); in.reset(); inId = {};
                                        if (i.identifier.isNotEmpty() && (in = juce::MidiInput::openDevice (i.identifier, this))) { in->start(); inId = i.identifier; } }
         connectedName = out != nullptr ? o.name : juce::String();
+        {
+            // the device's Host port (firmware with the relay): Cubase uses it, we talk through the device
+            juce::String hostName;
+            if (in != nullptr || out != nullptr)
+                for (auto& d : ins) if (MidiShipPort::isDeviceHostPortName (d.name)) { hostName = d.name; break; }
+            std::lock_guard<std::mutex> g (port.lock);
+            port.deviceHostName = hostName;
+        }
         // input found but could not be opened: on Windows usually because the DAW has it open
         inputState = in != nullptr ? 1 : (i.identifier.isNotEmpty() ? 2 : 0);
     }
@@ -419,6 +435,12 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     void rescanHost (const juce::String& choice, const juce::String& learned)
     {
         closeProbes();
+        if (port.hostViaDevice())   // Cubase owns the device's Host port; we talk through the device
+        {
+            openHostPort ({});
+            port.sendToHostScript (MidiShipPort::kHostQuery, (int) sizeof (MidiShipPort::kHostQuery));
+            return;
+        }
         const auto ins = juce::MidiInput::getAvailableDevices();
         // the chosen port first; if it is not there (renamed / deleted in loopMIDI), the learned one, the default name
         // (also works with an older script without the beacon), then the search as with Auto
@@ -433,7 +455,7 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
 
         juce::Array<juce::MidiDeviceInfo> first, rest;
         for (auto& d : ins)
-            if (d.identifier != inId) (looksVirtual (d.name) ? first : rest).add (d);
+            if (d.identifier != inId && ! MidiShipPort::isDeviceHostPortName (d.name)) (looksVirtual (d.name) ? first : rest).add (d);
         const auto outs = juce::MidiOutput::getAvailableDevices();
         for (auto& d : (first.isEmpty() ? rest : first))
             if (auto p = juce::MidiInput::openDevice (d.identifier, this))
@@ -631,8 +653,9 @@ void MidiShipPort::rescanHostPort (bool forget)
 juce::StringArray MidiShipPort::getHostPortCandidates() const
 {
     juce::StringArray names;
+    if (const auto h = getDeviceHostPortName(); h.isNotEmpty()) names.add (h);   // through the device (simplest)
     for (auto& d : juce::MidiInput::getAvailableDevices())
-        if (d.identifier != win->inId) names.add (d.name);
+        if (d.identifier != win->inId && ! isDeviceHostPortName (d.name)) names.add (d.name);
     return names;
 }
 
@@ -682,7 +705,7 @@ bool MidiShipPort::hostScriptPortFound() const
 
 bool MidiShipPort::hostPortOpen() const { return win->hostOpen(); }
 
-void MidiShipPort::sendToHostScript (const uint8_t* bytes, int n)
+void MidiShipPort::sendToHostScriptPort (const uint8_t* bytes, int n)
 {
     if (n <= 0) return;
     const juce::ScopedLock sl (win->devLock);
@@ -699,38 +722,5 @@ juce::String MidiShipPort::getSelectedStripName() const
 }
 
 // "MidiShip Host Select" port (Cubase MIDI Remote script). d = SysEx without F0/F7.
-void MidiShipPort::handleSelectSysEx (const uint8_t* d, size_t n)
-{
-    if (n >= 4 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x48) { surfaceConnected = true; return; }   // beacon
-    if (n >= 7 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x51 && d[4] < kFeedbackSlots)
-    {
-        feedbackValue[d[4]] = ((int) d[5] << 7) | d[6];      // HOST_VALUE
-        feedbackSeq[d[4]].fetch_add (1);
-        return;
-    }
-    if (n >= 4 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x50)   // SELECTED_TRACK
-    {
-        // <name 7-bit ASCII> [00 r_hi r_lo g_hi g_lo b_hi b_lo]
-        juce::String name;
-        size_t k = 4;
-        for (; k < n && d[k] != 0; ++k)
-            name += juce::String::charToString ((juce::juce_wchar) (d[k] >= 32 ? d[k] : ' '));
-        int rgb = -1;
-        if (k < n && n - k - 1 >= 6)
-        {
-            rgb = 0;
-            for (size_t q = 0; q < 6; ++q) rgb = (rgb << 4) | (d[k + 1 + q] & 0x0F);
-        }
-        selectedColour = rgb;
-        {
-            std::lock_guard<std::mutex> g (lock);
-            selectedFullName = name.trim();
-        }
-        haveFullName = true;
-        selectMs = (int64_t) juce::Time::getMillisecondCounter();
-        surfaceConnected = true;
-        surfaceSeq.fetch_add (1);
-    }
-}
 
 #endif

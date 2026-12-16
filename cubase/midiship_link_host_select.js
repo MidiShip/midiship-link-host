@@ -1,7 +1,8 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // MidiShip Link Host Select — MIDI Remote script for Cubase.
-// Talks to the MidiShip Link Host plug-in over a virtual MIDI port (IAC bus / loopMIDI), by default named
+// Talks to the MidiShip Link Host plug-in through the MidiShip-M's own "Host" port (newer firmware: the device
+// relays the messages), or over a virtual MIDI port (IAC bus / loopMIDI), by default named
 // "MidiShip Host Select" (any name works: the plug-in finds the port by the beacon below):
 //   beacon:               F0 7D 4D 53 48 01 F7   (3 times after activation, then only as the answer to
 //                         the plug-in's query F0 7D 4D 53 49 01 F7 — no constant traffic)
@@ -21,7 +22,15 @@ var driver = midiremote_api.makeDeviceDriver('midiship', 'link_host_select', 'Mi
 var midiInput = driver.mPorts.makeMidiInput('MidiShip Host Select')
 var midiOutput = driver.mPorts.makeMidiOutput('MidiShip Host Select')
 
-// auto-detected when the port is called "MidiShip Host Select"; any other name: choose it when adding the surface
+// Auto-detected on the device's own Host port (MidiShip-M firmware with the Host port: nothing to install;
+// macOS / Windows MIDI Services "MidiShip-M Host", classic Windows driver "MIDIIN2 (MidiShip-M)"), or on a
+// virtual port called "MidiShip Host Select"; any other name: choose it when adding the surface
+driver.makeDetectionUnit().detectPortPair(midiInput, midiOutput)
+    .expectInputNameContains('MidiShip-M Host')
+    .expectOutputNameContains('MidiShip-M Host')
+driver.makeDetectionUnit().detectPortPair(midiInput, midiOutput)
+    .expectInputNameContains('MIDIIN2 (MidiShip-M')
+    .expectOutputNameContains('MIDIOUT2 (MidiShip-M')
 driver.makeDetectionUnit().detectPortPair(midiInput, midiOutput)
     .expectInputNameContains('MidiShip Host Select')
     .expectOutputNameContains('MidiShip Host Select')

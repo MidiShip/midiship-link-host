@@ -10,6 +10,9 @@
 * Logic: an automation jump (0 → max) right after the device reported its fader was lost and the motor stayed;
   it is now sent as soon as the fader is free.
 * REAPER: selecting an idle track (not armed, transport stopped — REAPER does not process it) now moves the motors.
+* Cubase link through MidiShip-M itself: firmware with the Host port (second USB MIDI port "MidiShip-M Host",
+  firmware-proposal/host-port.patch) relays between the Cubase script and Link Host — no loopMIDI / IAC bus.
+  Link Host uses it automatically (Auto); the MIDI Remote script detects the Host port.
 * Windows: the Cubase script port is read with WinMM directly (own SysEx buffers, SysEx reassembled):
   track selection and Quick Control values from Cubase did not reach the plug-in through loopMIDI.
 * Windows: virtual ports (IAC, loopMIDI, the Cubase script port) are never taken for MidiShip-M.

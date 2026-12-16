@@ -64,10 +64,16 @@ xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.2.pkg
 The MIDI Remote script (follow selected track) needs Cubase 12 or later.
 
 1. Instrument track → **MidiShip Link Host** (VST3). Run *Scan VST3 instruments…* once from the load menu.
-2. Follow selected track (optional):
-   1. Audio MIDI Setup → MIDI window → **IAC Driver** → *Device is online*, add a bus named **MidiShip Host Select**.
-   2. Cubase → MIDI Remote Manager → **Import Script** → `MidiShip_LinkHost.midiremote`.
-   3. MIDI Remote → *Add MIDI Controller Surface* → MidiShip → **MidiShip Link Host**, ports: IAC *MidiShip Host Select*.
+2. Follow selected track (optional), **MidiShip-M firmware with the Host port** (nothing else to install, Mac and Windows):
+   1. Cubase → MIDI Remote Manager → **Import Script** → `MidiShip_LinkHost.midiremote`.
+   2. MIDI Remote → *Add MIDI Controller Surface* → MidiShip → **MidiShip Link Host**. Ports: the device's second
+      port — **MidiShip-M Host** (Windows: **MIDIIN2 (MidiShip-M)** / **MIDIOUT2 (MidiShip-M)**); Cubase usually picks
+      them by itself. The main **MidiShip-M** port stays with Link Host (keep it off in Cubase).
+   3. That's all: Link Host talks to the script through the device (Settings → Cubase link port: *Auto*). The Info
+      screen of the service menu shows `Cubase: MidiShip-M Host`.
+
+   **Older firmware (no Host port): a virtual port.** Audio MIDI Setup → MIDI window → **IAC Driver** → *Device is
+   online*, add a bus named **MidiShip Host Select**, and use it as the surface's input and output.
 
    The virtual port may have **any name** (IAC bus, loopMIDI, Windows MIDI Services): Link Host finds it by itself —
    the plug-in asks the virtual ports, the script answers (and also announces itself when Cubase starts), and the
@@ -111,8 +117,9 @@ bound plug-in's window. In Cubase this mode always drives MidiShip-M (it does no
    Link Host finds it under that name too.
 3. Insert **MidiShip Link Host** (VST3 instrument) and use it as on the Mac (right-click the controller).
 
-**Cubase on Windows — follow selected track.** Windows has no IAC bus, so a virtual MIDI port is needed:
-install the free [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) (or use a loopback port of
+**Cubase on Windows — follow selected track.** With MidiShip-M firmware that has the **Host port** nothing else is
+needed: the surface uses the device's second port (*MIDIIN2 (MidiShip-M)* / *MIDIOUT2 (MidiShip-M)*), see Cubase above.
+**Older firmware only:** Windows has no IAC bus, so a virtual MIDI port is needed: install the free [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) (or use a loopback port of
 Windows MIDI Services on Windows 11) and create a port, preferably named **MidiShip Host Select** (any name works, see Cubase above). Then import
 `MidiShip_LinkHost.midiremote` (MIDI Remote Manager → Import Script) and add the surface with that port as input
 and output. Cubase 12 or later.

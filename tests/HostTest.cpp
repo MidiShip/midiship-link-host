@@ -549,6 +549,62 @@ int main()
         proc.port->claimOwner (&proc);
     }
 
+    // ---- Cubase through the device's Host port (firmware relay), with a stub device + stub firmware ----
+    {
+        bool realDevice = false;
+        for (auto& d : juce::MidiOutput::getAvailableDevices()) realDevice = realDevice || d.name.startsWithIgnoreCase ("MidiShip-M");
+        if (realDevice)
+            std::cout << "  (skip: a real MidiShip-M is connected — the Host port test needs a stub device)" << std::endl;
+        else
+        {
+            struct FirmwareStub : juce::MidiInputCallback
+            {
+                std::unique_ptr<juce::MidiOutput> out;   // "MidiShip-M" source: device -> computer, main port
+                std::atomic<int> queries { 0 }, pitchBends { 0 };
+                void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
+                {
+                    if (! m.isSysEx() || m.getSysExDataSize() < 5) return;
+                    const auto* d = m.getSysExData();
+                    if (d[0] != 0x7D || d[1] != 0x4D || d[2] != 0x53) return;
+                    if (d[3] == 0x61 && m.getSysExDataSize() >= 8 && d[4] == 0x7D && d[7] == 0x49)
+                    {
+                        ++queries;   // the script (on the Host port) answers; the firmware relays it to the main port
+                        const uint8_t beacon[] = { 0x7D, 0x4D, 0x53, 0x48, 0x01 };
+                        out->sendMessageNow (juce::MidiMessage::createSysExMessage (beacon, (int) sizeof (beacon)));
+                    }
+                    if (d[3] == 0x60 && d[4] == 0x0E) ++pitchBends;   // Quick Control -> pitch bend on the Host port
+                }
+            } fw;
+            fw.out = juce::MidiOutput::createNewDevice ("MidiShip-M");
+            auto fwIn   = juce::MidiInput::createNewDevice ("MidiShip-M", &fw);
+            auto hostIn = juce::MidiOutput::createNewDevice ("MidiShip-M Host");   // only its name matters here
+            check (fw.out != nullptr && fwIn != nullptr && hostIn != nullptr, "stub device with Host port created");
+            if (fw.out != nullptr && fwIn != nullptr && hostIn != nullptr)
+            {
+                fwIn->start();
+                pump (300);
+                proc.port->rescanNow();
+                proc.port->rescanHostPort (true);
+                for (int t = 0; t < 12 && ! proc.port->surfaceHandshake(); ++t) pump (250);
+                check (proc.port->hostViaDevice() && proc.port->getHostPortName() == "MidiShip-M Host",
+                       "Cubase via the device's Host port (" + proc.port->getHostPortName() + ")");
+                check (fw.queries.load() > 0 && proc.port->surfaceHandshake(), "query through the device, script answered");
+                const uint8_t sel[] = { 0x7D, 0x4D, 0x53, 0x50, 'H', 'o', 's', 't', 'T', 'r', 'k' };
+                fw.out->sendMessageNow (juce::MidiMessage::createSysExMessage (sel, (int) sizeof (sel)));
+                pump (300);
+                check (proc.port->getSelectedStripName() == "HostTrk", "selected track through the device (" + proc.port->getSelectedStripName() + ")");
+                proc.port->sendQuickControl (0, 8192);
+                pump (300);
+                check (fw.pitchBends.load() > 0, "Quick Control goes to the Host port through the device");
+                fwIn->stop();
+            }
+            fwIn.reset(); fw.out.reset(); hostIn.reset();
+            pump (300);
+            proc.port->rescanNow();
+            proc.port->rescanHostPort (true);
+        }
+    }
+
     // ---- Cubase script port with any name: the plug-in asks, the script (stub) answers with its beacon ----
     {
         struct ScriptStub : juce::MidiInputCallback
