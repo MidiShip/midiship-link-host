@@ -1615,23 +1615,25 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
     auto apply = [this, xml]
     {
         auto& r = *xml;
-        port->setPreferredName (r.getStringAttribute ("port", "MidiShip-M"));
-        latencyMs        = (float) r.getDoubleAttribute ("latencyMs", 0.0);
-        touchTimeoutMs   = r.getIntAttribute ("touchTimeoutMs", 400);
-        refreshMs        = r.getIntAttribute ("refreshMs", 0);
-        thruToInstrument = r.getBoolAttribute ("thru", true);
-        useHostTime      = r.getBoolAttribute ("useHostTime", true);
+        // The device port, timing, follow and window options are automatic / fixed now (no menu any more):
+        // values saved by older versions are ignored.
+        port->setPreferredName ("MidiShip-M");
+        latencyMs        = 0.0f;
+        touchTimeoutMs   = 400;
+        refreshMs        = 0;
+        thruToInstrument = true;
+        useHostTime      = true;
         cc14      = r.getBoolAttribute ("cc14", false);
         sendAllCC = r.getBoolAttribute ("sendAllCC", false);
         extended  = r.getBoolAttribute ("extended", false);
         currentPreset = juce::jlimit (0, kNumPresets - 1, r.getIntAttribute ("preset", 0));
         pushedPreset = currentPreset;
-        deviceIp = r.getStringAttribute ("deviceIp");
-        followTrack = r.getBoolAttribute ("followTrack", true);
-        followSurface = r.getBoolAttribute ("followSurface", true);
+        deviceIp = {};   // the Wi-Fi copy of the assignments is gone from the menu: USB SysEx writes them
+        followTrack = true;
+        followSurface = true;
         surfaceAlias = r.getStringAttribute ("surfaceAlias");
         showParamNames = r.getBoolAttribute ("showNames", true);
-        openSynthWithEditor = r.getBoolAttribute ("synthWithEditor", true);
+        openSynthWithEditor = true;
         synthPosValid = r.hasAttribute ("synthX") && r.hasAttribute ("synthY");
         if (synthPosValid) synthPos = { r.getIntAttribute ("synthX"), r.getIntAttribute ("synthY") };
         port->setAlias (surfaceAlias, this);

@@ -23,7 +23,7 @@ void MidiShipPort::loadHostPortSettings()
     if (auto x = juce::XmlDocument::parse (hostPortSettingsFile()))
     {
         std::lock_guard<std::mutex> g (lock);
-        hostChoice  = x->getStringAttribute ("choice");
+        hostChoice  = {};   // always automatic: a port chosen by hand in older versions is ignored
         hostLearned = x->getStringAttribute ("learned");
     }
 }

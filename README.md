@@ -17,14 +17,15 @@ and binds its parameters **directly** to the four motorized faders and the encod
   process — a crashing plug-in is blacklisted instead of taking down the DAW).
 * The window is the controller itself; **everything is on right-click**:
   * on a fader / the encoder: *Bind synth parameter…* (searchable list), *Learn* (move a knob in the synth
-    window), *Unbind*, *Learn CC*, *CC number*;
+    window), *Unbind*;
   * elsewhere: *Load instrument* / *Replace instrument* (by manufacturer; the instrument window opens as soon as
-    it has loaded), *Show instrument window*, *Unload instrument*, *Preset 1–10*, *Screen labels*
-    (synth parameter name or CC number), *Settings* (MIDI port, Learn CC, Edit CC, Send All CC,
-    *Open instrument window with plug-in*, send offset,
-    release timeout, resend, follow selected track, Wi-Fi address).
+    it has loaded), *Show instrument window*, *Unload instrument*, *Instrument source* (REAPER / Cubase only),
+    *Preset 1–10*, *Screen labels* (synth parameter name or CC number).
+  * Nothing else to set: the device port, the Cubase link, following the selected track and the timing are
+    automatic. CC numbers, 14-bit CC, Send All CC and the Info screen are on the controller itself, as on the
+    hardware: hold the encoder (Edit CC), click it 10 times (service menu).
 * Opening the Link Host window in the DAW also opens the loaded instrument's window, at its last position;
-  closing Link Host closes it (Settings → *Open instrument window with plug-in*, on by default).
+  closing Link Host closes it.
 * The OLED shows the preset, the loaded synth's name and, under each fader, the bound parameter name or CC number.
   A control waiting for Learn blinks.
 * 10 presets, each with its own bindings; encoder click switches presets and the motors jump to the new values.
@@ -69,7 +70,7 @@ The MIDI Remote script (follow selected track) needs Cubase 12 or later.
    2. MIDI Remote → *Add MIDI Controller Surface* → MidiShip → **MidiShip Link Host**. Ports: the device's second
       port — **MidiShip-M Host** (Windows: **MIDIIN2 (MidiShip-M)** / **MIDIOUT2 (MidiShip-M)**); Cubase usually picks
       them by itself. The main **MidiShip-M** port stays with Link Host (keep it off in Cubase).
-   3. That's all: Link Host talks to the script through the device (Settings → Cubase link port: *Auto*). The Info
+   3. That's all: Link Host talks to the script through the device (automatic). The Info
       screen of the service menu shows `Cubase: MidiShip-M Host`.
 
    **Older firmware (no Host port): a virtual port.** Audio MIDI Setup → MIDI window → **IAC Driver** → *Device is
@@ -79,12 +80,11 @@ The MIDI Remote script (follow selected track) needs Cubase 12 or later.
    the plug-in asks the virtual ports, the script answers (and also announces itself when Cubase starts), and the
    port is remembered — no constant traffic, nothing goes to the device. With the name
    *MidiShip Host Select* Cubase also picks the ports for the surface by itself; with another name choose them by hand.
-   Settings → **Cubase link port**: *Auto* (default), a fixed port, or *Rescan*. The Info screen of the service menu
-   shows `Cubase: <port>` when the script is connected.
+   The Info screen of the service menu shows `Cubase: <port>` when the script is connected.
 
 ### REAPER
 In REAPER insert the **VST3 version** (Insert → Virtual instrument → **VST3i: MidiShip Link Host**); track
-selection is then followed automatically (Follow selected track is on by default). The AU version works in REAPER
+selection is then followed automatically (always on). The AU version works in REAPER
 with sound and the synth, but does not follow the selected track and does not support the *DAW instrument* mode:
 REAPER gives AU plug-ins no access to its API. If the Info screen shows `REAPER AU: use VST3`, replace the
 plug-in with the VST3 version.
@@ -113,7 +113,7 @@ bound plug-in's window. In Cubase this mode always drives MidiShip-M (it does no
    MIDI Port Setup, untick *Active*/*In 'All MIDI Inputs'* for MidiShip-M; REAPER: Preferences → MIDI Devices →
    disable MidiShip-M), then **restart the DAW**. On Windows a USB MIDI device can usually be opened by one
    program only, and Link Host talks to it directly. If the DAW still holds the input, the Info screen of the
-   service menu (Settings → Service menu → Info) shows *IN busy*. With older firmware the device may be listed as **TinyUSB MIDI**:
+   service menu (click the encoder 10 times → Info) shows *IN busy*. With older firmware the device may be listed as **TinyUSB MIDI**:
    Link Host finds it under that name too.
 3. Insert **MidiShip Link Host** (VST3 instrument) and use it as on the Mac (right-click the controller).
 

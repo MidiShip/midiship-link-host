@@ -606,6 +606,10 @@ int main()
     }
 
     // ---- Cubase script port with any name: the plug-in asks, the script (stub) answers with its beacon ----
+    // (older firmware; a connected MidiShip-M with the Host port is used instead, so then this is skipped)
+    if (proc.port->hostViaDevice())
+        std::cout << "  (skip: the connected MidiShip-M has the Host port — virtual-port test not applicable)" << std::endl;
+    else
     {
         struct ScriptStub : juce::MidiInputCallback
         {

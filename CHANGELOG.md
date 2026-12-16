@@ -10,6 +10,9 @@
 * Logic: an automation jump (0 → max) right after the device reported its fader was lost and the motor stayed;
   it is now sent as soon as the fader is free.
 * REAPER: selecting an idle track (not armed, transport stopped — REAPER does not process it) now moves the motors.
+* Simpler menus: the Settings submenu is gone. Device port, Cubase link, follow selected track and timing are
+  automatic (old saved choices are ignored); the fader menu is Bind / Learn / Unbind; CC numbers, 14-bit CC,
+  Send All CC and Info stay on the controller itself (hold the encoder / 10 clicks).
 * Cubase link through MidiShip-M itself: firmware with the Host port (second USB MIDI port "MidiShip-M Host",
   firmware-proposal/host-port.patch) relays between the Cubase script and Link Host — no loopMIDI / IAC bus.
   Link Host uses it automatically (Auto); the MIDI Remote script detects the Host port.
