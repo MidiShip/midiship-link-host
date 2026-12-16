@@ -48,11 +48,21 @@ Example DUMP: `F0 7D 4D 53 46 00  00 01 0B 15 07 00  00 01 0B 15 07 00 ... F7`.
    is sent 500 ms after the last change, not while the plugin is in Edit CC (only after "Saved"):
    for every changed preset `01` ×4, `02`, `03`; then `04` if the current preset changed; then `05` SAVE.
 3. Every SysEx sent or received is written to the debug log (`/tmp/midiship-link-host.log`, when
-   `/tmp/midiship-link-host-debug` exists).
+   `/tmp/midiship-link-host-debug` exists; developers only).
 
-## Wi-Fi path (works with the current firmware)
+## Cubase link through the device (firmware 1.7+, "MidiShip-M Host" port)
 
-If the device is on Wi-Fi and its address is set in the plugin (right-click → "MidiShip-M Wi-Fi address"),
-the same change is also sent as `POST http://<ip>/api/set` with
-`{"presets":[{"id":p,"faders":[..4],"encoder":e,"midiChannel":c}],"currentPreset":n}`
-(firmware `src/web/web_settings.h`), which writes and saves the presets on the device.
+The firmware has a second USB MIDI cable, **MidiShip-M Host** (Windows: `MIDIIN2/MIDIOUT2 (MidiShip-M)`), used by the
+Cubase MIDI Remote script. The firmware itself never sees cable 2; inside the USB MIDI library it relays:
+
+* everything the computer sends on the Host port → back to the computer on the main port, unchanged
+  (the script's `F0 7D 4D 53 48/50/51 ... F7` reaches the plugin as device input);
+* plugin envelopes on the main port → unwrapped, sent on the Host port (to the script):
+
+| cmd  | name        | args                                  | sent on the Host port |
+|------|-------------|---------------------------------------|-----------------------|
+| `60` | HOST_SHORT  | status hi nibble, status lo nibble, d1, [d2] | the short message (pitch bend = Quick Control, note = touch) |
+| `61` | HOST_SYSEX  | body                                  | `F0 <body> F7` (e.g. the query `7D 4D 53 49 01`) |
+
+Script messages (both ways, on whichever port the script uses): `48` beacon (3× on activation, then as the answer
+to the plugin's query `49`), `50` selected track (name, `00`, colour nibbles), `51` Quick Control value (k, hi, lo).

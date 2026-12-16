@@ -35,13 +35,13 @@ and binds its parameters **directly** to the four motorized faders and the encod
 
 ## Requirements
 * macOS 10.13 or later on Intel Macs, macOS 11 or later on Apple silicon (AU + VST3), or
-* Windows 10 / 11, 64-bit (VST3; beta).
-* A MidiShip-M controller (USB MIDI). Firmware 1.6 recommended (1.5.5+ works).
+* Windows 10 / 11, 64-bit (VST3).
+* A MidiShip-M controller (USB MIDI). Firmware 1.7 recommended (Cubase link through the device); 1.5.5+ works.
 * A DAW that hosts AU or VST3 instruments: Logic Pro, Cubase/Nuendo, REAPER, Ableton Live, …
 
 ## Installation
 Download from the [Releases](../../releases) page:
-* **`MidiShip-Link-Host-1.0.2.pkg`** — installs the AU and/or VST3 into `/Library/Audio/Plug-Ins`.
+* **`MidiShip-Link-Host-1.2.0.pkg`** — installs the AU and/or VST3 into `/Library/Audio/Plug-Ins`.
 * or the **zip** — copy `MidiShip Link Host.component` to `~/Library/Audio/Plug-Ins/Components` and
   `MidiShip Link Host.vst3` to `~/Library/Audio/Plug-Ins/VST3`.
 
@@ -49,7 +49,7 @@ The release is ad-hoc signed and **not notarized**: open the .pkg with **right-c
 (or System Settings → Privacy & Security → *Open Anyway*), or remove the quarantine flag:
 
 ```bash
-xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.2.pkg
+xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.2.0.pkg
 ```
 
 ## DAW setup
@@ -65,7 +65,7 @@ xattr -dr com.apple.quarantine ~/Downloads/MidiShip-Link-Host-1.0.2.pkg
 The MIDI Remote script (follow selected track) needs Cubase 12 or later.
 
 1. Instrument track → **MidiShip Link Host** (VST3). Run *Scan VST3 instruments…* once from the load menu.
-2. Follow selected track (optional), **MidiShip-M firmware with the Host port** (nothing else to install, Mac and Windows):
+2. Follow selected track (optional), **MidiShip-M firmware 1.7 or newer** (its second USB port *MidiShip-M Host*; nothing else to install, Mac and Windows):
    1. Cubase → MIDI Remote Manager → **Import Script** → `MidiShip_LinkHost.midiremote`.
    2. MIDI Remote → *Add MIDI Controller Surface* → MidiShip → **MidiShip Link Host**. Ports: the device's second
       port — **MidiShip-M Host** (Windows: **MIDIIN2 (MidiShip-M)** / **MIDIOUT2 (MidiShip-M)**); Cubase usually picks
@@ -73,7 +73,11 @@ The MIDI Remote script (follow selected track) needs Cubase 12 or later.
    3. That's all: Link Host talks to the script through the device (automatic). The Info
       screen of the service menu shows `Cubase: MidiShip-M Host`.
 
-   **Older firmware (no Host port): a virtual port.** Audio MIDI Setup → MIDI window → **IAC Driver** → *Device is
+   *Mac: the Host port does not appear after updating the firmware?* Unplug MidiShip-M, open Audio MIDI Setup →
+   Window → **Show MIDI Studio**, delete the grey **MidiShip-M** icons (only those) and plug it in again — macOS
+   remembered the device with one port. Still missing: restart the Mac.
+
+   **Firmware older than 1.7 (no Host port): a virtual port.** Audio MIDI Setup → MIDI window → **IAC Driver** → *Device is
    online*, add a bus named **MidiShip Host Select**, and use it as the surface's input and output.
 
    The virtual port may have **any name** (IAC bus, loopMIDI, Windows MIDI Services): Link Host finds it by itself —
@@ -104,7 +108,7 @@ In REAPER the binding is stored by the plug-in's ID and parameter number, so it 
 on the track. Audio and MIDI pass through Link Host in this mode. *Show track plug-in window* opens the
 bound plug-in's window. In Cubase this mode always drives MidiShip-M (it does not follow the selected Link Host).
 
-## Windows (beta)
+## Windows
 1. Download **`MidiShip-Link-Host-<version>-Windows-Setup.exe`** from the Releases page and run it.
    The installer is not code-signed yet: if Windows SmartScreen appears, click **More info → Run anyway**.
    It installs `MidiShip Link Host.vst3` into `C:\Program Files\Common Files\VST3`, plus the user guides and the
@@ -117,7 +121,7 @@ bound plug-in's window. In Cubase this mode always drives MidiShip-M (it does no
    Link Host finds it under that name too.
 3. Insert **MidiShip Link Host** (VST3 instrument) and use it as on the Mac (right-click the controller).
 
-**Cubase on Windows — follow selected track.** With MidiShip-M firmware that has the **Host port** nothing else is
+**Cubase on Windows — follow selected track.** With MidiShip-M firmware **1.7 or newer** (Host port) nothing else is
 needed: the surface uses the device's second port (*MIDIIN2 (MidiShip-M)* / *MIDIOUT2 (MidiShip-M)*), see Cubase above.
 **Older firmware only:** Windows has no IAC bus, so a virtual MIDI port is needed: install the free [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) (or use a loopback port of
 Windows MIDI Services on Windows 11) and create a port, preferably named **MidiShip Host Select** (any name works, see Cubase above). Then import
