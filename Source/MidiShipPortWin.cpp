@@ -9,6 +9,16 @@
 //  * No Mackie surface (Logic does not exist on Windows).
 #include "MidiShipPort.h"
 #include <algorithm>
+#include <array>
+#include <functional>
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+ #include <mmsystem.h>
+ #pragma comment (lib, "winmm.lib")
+#endif
 
 #if ! JUCE_MAC || MSH_PORTABLE_MIDI   // MSH_PORTABLE_MIDI: build this on macOS too (CI / testing)
 
@@ -22,11 +32,120 @@ namespace
     }
 }
 
+#if JUCE_WINDOWS
+//==============================================================================
+// The Cubase script port, read with WinMM directly. Through JUCE's MidiInput (UMP layer) the script's
+// SysEx did not arrive from loopMIDI on Windows while loopMIDI showed the data passing; this reader
+// has its own, larger SysEx buffers and reassembles SysEx split over several buffers.
+struct RawHostInput
+{
+    std::function<void (const uint8_t*, size_t, bool sysex)> onMessage;
+
+    ~RawHostInput() { close(); }
+
+    bool isOpen() const noexcept { return handle != nullptr; }
+
+    static int findDevice (const juce::String& name)
+    {
+        const auto n = (int) midiInGetNumDevs();
+        for (int pass = 0; pass < 2; ++pass)
+            for (int i = 0; i < n; ++i)
+            {
+                MIDIINCAPSW caps {};
+                if (midiInGetDevCapsW ((UINT) i, &caps, sizeof (caps)) != MMSYSERR_NOERROR) continue;
+                const juce::String cn (caps.szPname);
+                // WinMM names are cut at 31 characters
+                if (pass == 0 ? cn == name : (cn.isNotEmpty() && name.startsWith (cn))) return i;
+            }
+        return -1;
+    }
+
+    bool open (const juce::String& name)
+    {
+        close();
+        const int idx = findDevice (name);
+        if (idx < 0) return false;
+        HMIDIIN h = nullptr;
+        if (midiInOpen (&h, (UINT) idx, (DWORD_PTR) &callback, (DWORD_PTR) this, CALLBACK_FUNCTION) != MMSYSERR_NOERROR)
+            return false;
+        handle = h;
+        for (size_t k = 0; k < kBuffers; ++k)
+        {
+            auto& hd = headers[k];
+            hd = {};
+            hd.lpData = buffers[k].data();
+            hd.dwBufferLength = (DWORD) buffers[k].size();
+            midiInPrepareHeader (h, &hd, sizeof (hd));
+            midiInAddBuffer (h, &hd, sizeof (hd));
+        }
+        running = true;
+        if (midiInStart (h) != MMSYSERR_NOERROR) { close(); return false; }
+        return true;
+    }
+
+    void close()
+    {
+        if (handle == nullptr) return;
+        running = false;
+        auto h = handle;
+        midiInStop (h);
+        midiInReset (h);   // returns all buffers (MIM_LONGDATA with 0 bytes)
+        for (auto& hd : headers)
+            for (int c = 0; c < 10 && midiInUnprepareHeader (h, &hd, sizeof (hd)) == MIDIERR_STILLPLAYING; ++c) Sleep (10);
+        for (int c = 0; c < 5 && midiInClose (h) != MMSYSERR_NOERROR; ++c) Sleep (20);
+        handle = nullptr;
+        sysex.clear();
+    }
+
+private:
+    static constexpr size_t kBuffers = 16;
+    HMIDIIN handle = nullptr;
+    std::atomic<bool> running { false };
+    std::array<MIDIHDR, kBuffers> headers {};
+    std::array<std::array<char, 1024>, kBuffers> buffers {};
+    std::vector<uint8_t> sysex;   // WinMM callback thread only
+
+    void longData (MIDIHDR* hd)
+    {
+        const auto* b = reinterpret_cast<const uint8_t*> (hd->lpData);
+        for (DWORD k = 0; k < hd->dwBytesRecorded; ++k)
+        {
+            const uint8_t c = b[k];
+            if (c == 0xF0) { sysex.clear(); continue; }
+            if (c == 0xF7)
+            {
+                if (! sysex.empty() && onMessage) onMessage (sysex.data(), sysex.size(), true);   // without F0 / F7
+                sysex.clear();
+                continue;
+            }
+            if (sysex.size() < 4096) sysex.push_back (c);
+        }
+        if (running && handle != nullptr) midiInAddBuffer (handle, hd, sizeof (*hd));
+    }
+
+    static void CALLBACK callback (HMIDIIN, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR)
+    {
+        auto* self = reinterpret_cast<RawHostInput*> (inst);
+        if (self == nullptr) return;
+        if (msg == MIM_DATA)
+        {
+            const uint8_t b[3] = { (uint8_t) (p1 & 0xFF), (uint8_t) ((p1 >> 8) & 0xFF), (uint8_t) ((p1 >> 16) & 0xFF) };
+            if (b[0] >= 0x80 && b[0] < 0xF0 && self->onMessage) self->onMessage (b, 3, false);
+        }
+        else if (msg == MIM_LONGDATA || msg == MIM_LONGERROR)
+            self->longData (reinterpret_cast<MIDIHDR*> (p1));
+    }
+};
+#endif
+
 //==============================================================================
 struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCallback
 {
     explicit WinImpl (MidiShipPort& p) : juce::Thread ("MidiShip-M MIDI out"), port (p)
     {
+       #if JUCE_WINDOWS
+        rawSel.onMessage = [this] (const uint8_t* d, size_t n, bool sx) { hostMessage (d, n, sx); };
+       #endif
         startThread (juce::Thread::Priority::high);
     }
 
@@ -38,6 +157,9 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         const juce::ScopedLock sl (devLock);
         if (in != nullptr)    in->stop();
         if (selIn != nullptr) selIn->stop();
+       #if JUCE_WINDOWS
+        rawSel.close();
+       #endif
         closeProbes();
         in.reset(); selIn.reset(); out.reset(); selOut.reset();
     }
@@ -115,24 +237,18 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     {
         if (source != in.get())   // Cubase script port, or a port being probed for the script's beacon
         {
-            if (source == selIn.get()) port.hostRxAll.fetch_add (1);
+            if (source == selIn.get())
+            {
+                if (msg.isSysEx()) hostMessage (msg.getSysExData(), (size_t) msg.getSysExDataSize(), true);
+                else               hostMessage (msg.getRawData(), (size_t) msg.getRawDataSize(), false);
+                return;
+            }
             if (! msg.isSysEx()) return;
             const auto* d = msg.getSysExData();
             const auto n = (size_t) msg.getSysExDataSize();
-            if (source == selIn.get())
-            {
-                port.hostRxSysEx.fetch_add (1);
-                port.hostLastSx = n >= 4 ? (int) d[3] : (n > 0 ? 0x100 | d[0] : 0x200);
-            }
             if (! port.isScriptSysEx (d, n)) return;
-            if (source == selIn.get()) port.hostRxScript.fetch_add (1);
-            if (source != selIn.get())
-            {
-                juce::MidiInput* expected = nullptr;
-                adopt.compare_exchange_strong (expected, source);   // the message thread takes it over
-                return;
-            }
-            port.handleSelectSysEx (d, n);
+            juce::MidiInput* expected = nullptr;
+            adopt.compare_exchange_strong (expected, source);   // the message thread takes it over
             return;
         }
         std::lock_guard<std::mutex> g (port.lock);
@@ -145,6 +261,28 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         const int n = msg.getRawDataSize();
         if (n < 2 || d[0] < 0x80 || d[0] >= 0xF0) return;   // channel voice only
         for (auto* l : port.listeners) l->midiFromDevice (d[0], d[1] & 0x7F, n > 2 ? (uint8_t) (d[2] & 0x7F) : (uint8_t) 0);
+    }
+
+    // a message from the Cubase script port (JUCE or WinMM reader); SysEx without F0/F7
+    void hostMessage (const uint8_t* d, size_t n, bool sx)
+    {
+        port.hostRxAll.fetch_add (1);
+        if (! sx) return;
+        if (n > 0 && d[0] == 0xF0) { ++d; --n; }            // tolerate a leading F0
+        if (n > 0 && d[n - 1] == 0xF7) --n;                  // and a trailing F7
+        port.hostRxSysEx.fetch_add (1);
+        port.hostLastSx = n >= 4 ? (int) d[3] : (n > 0 ? 0x100 | d[0] : 0x200);
+        if (! port.isScriptSysEx (d, n)) return;
+        port.hostRxScript.fetch_add (1);
+        port.handleSelectSysEx (d, n);
+    }
+
+    bool hostOpen() const
+    {
+       #if JUCE_WINDOWS
+        if (rawSel.isOpen()) return true;
+       #endif
+        return selIn != nullptr;
     }
 
     // --- devices (message thread) ---
@@ -181,17 +319,20 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     // a virtual port (e.g. loopMIDI "MidiShip virtual" for Cubase) is never the device
     static bool isVirtualPortName (const juce::String& n)
     {
-        for (auto* k : { "host select", "virtual", "loopmidi", "loopback" })
+        // virtual ports (loopMIDI, IAC bus, a port for the Cubase script) are never taken for the device
+        for (auto* k : { "host select", "virtual", "loopmidi", "loopback", "iac", "from cubase", "to cubase", " port", " bus" })
             if (n.containsIgnoreCase (k)) return true;
         return false;
     }
 
     // Wanted name first, then the names MidiShip-M may have on Windows (older firmware: "TinyUSB MIDI").
-    static juce::MidiDeviceInfo findAny (const juce::Array<juce::MidiDeviceInfo>& list, const juce::String& wanted)
+    static juce::MidiDeviceInfo findAny (const juce::Array<juce::MidiDeviceInfo>& list, const juce::String& wanted,
+                                         const juce::String& hostPort)
     {
         for (auto n : { wanted, juce::String ("MidiShip-M"), juce::String ("MidiShip"), juce::String ("TinyUSB MIDI") })
             if (n.isNotEmpty())
-                if (auto d = findDevice (list, n); d.identifier.isNotEmpty() && ! isVirtualPortName (d.name))
+                if (auto d = findDevice (list, n); d.identifier.isNotEmpty() && ! isVirtualPortName (d.name)
+                                                   && (hostPort.isEmpty() || d.name != hostPort))   // the Cubase script's port
                     return d;
         return {};
     }
@@ -200,8 +341,9 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     {
         const auto outs = juce::MidiOutput::getAvailableDevices();
         const auto ins  = juce::MidiInput::getAvailableDevices();
-        auto o = findAny (outs, wanted);
-        auto i = findAny (ins, wanted);
+        const auto hostPort = port.getHostPortName();
+        auto o = findAny (outs, wanted, hostPort);
+        auto i = findAny (ins, wanted, hostPort);
         if (o.identifier.isNotEmpty() && (i.identifier.isEmpty() || findDevice (ins, wanted).identifier.isEmpty()))
             if (auto p = findPaired (ins, o); p.identifier.isNotEmpty()) i = p;   // input of the same device
         if (o.identifier.isEmpty() && i.identifier.isNotEmpty())
@@ -245,10 +387,17 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     void openHostPort (const juce::MidiDeviceInfo& i)
     {
         const juce::ScopedLock sl (devLock);
-        if (i.identifier == selInId && selIn != nullptr) return;
+        if (i.identifier == selInId && hostOpen()) return;
         if (selIn) selIn->stop();
+       #if JUCE_WINDOWS
+        rawSel.close();
+       #endif
         selIn.reset(); selInId = {}; selOut.reset(); selOutId = {}; selName = {};
         if (i.identifier.isEmpty()) return;
+       #if JUCE_WINDOWS
+        if (rawSel.open (i.name)) { selInId = i.identifier; selName = i.name; }
+        else
+       #endif
         if ((selIn = juce::MidiInput::openDevice (i.identifier, this)) != nullptr) { selIn->start(); selInId = i.identifier; selName = i.name; }
         const auto o = pairedOutput (juce::MidiOutput::getAvailableDevices(), i.name);
         if (o.identifier.isNotEmpty() && o.identifier != outId && (selOut = juce::MidiOutput::openDevice (o.identifier)) != nullptr)
@@ -276,7 +425,7 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
         for (auto& d : ins)
             if (want.isNotEmpty() && d.name == want && d.identifier != inId) { openHostPort (d); return; }
         if (choice.isNotEmpty()) { openHostPort ({}); return; }   // the chosen port is not there (yet)
-        if (selIn != nullptr)
+        if (hostOpen())
         {
             for (auto& d : ins) if (d.identifier == selInId) return;   // still there
             openHostPort ({});                                         // gone: search again
@@ -337,6 +486,9 @@ struct MidiShipPort::WinImpl : private juce::Thread, private juce::MidiInputCall
     juce::CriticalSection devLock;
     std::unique_ptr<juce::MidiOutput> out, selOut;
     std::unique_ptr<juce::MidiInput>  in, selIn;
+   #if JUCE_WINDOWS
+    RawHostInput rawSel;
+   #endif
     juce::String outId, inId, selInId, selOutId, connectedName;
     juce::MidiDeviceListConnection deviceWatch;
     juce::Time ownerFileTime;
@@ -528,7 +680,7 @@ bool MidiShipPort::hostScriptPortFound() const
     return win->selOut != nullptr;
 }
 
-bool MidiShipPort::hostPortOpen() const { return win->selIn != nullptr; }
+bool MidiShipPort::hostPortOpen() const { return win->hostOpen(); }
 
 void MidiShipPort::sendToHostScript (const uint8_t* bytes, int n)
 {

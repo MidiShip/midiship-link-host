@@ -10,6 +10,10 @@
 * Logic: an automation jump (0 → max) right after the device reported its fader was lost and the motor stayed;
   it is now sent as soon as the fader is free.
 * REAPER: selecting an idle track (not armed, transport stopped — REAPER does not process it) now moves the motors.
+* Windows: the Cubase script port is read with WinMM directly (own SysEx buffers, SysEx reassembled):
+  track selection and Quick Control values from Cubase did not reach the plug-in through loopMIDI.
+* Windows: virtual ports (IAC, loopMIDI, the Cubase script port) are never taken for MidiShip-M.
+* Info screen diagnostics of the Cubase port (CB:on/off, messages, SysEx, script messages).
 * REAPER on macOS: track follow works with the VST3 version only (REAPER gives the AU version no track info);
   the Info screen shows "REAPER AU: use VST3".
 * The Cubase script no longer sends its signal every 2 s: 3 times when it starts, then only when the plug-in asks
