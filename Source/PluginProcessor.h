@@ -66,6 +66,7 @@ public:
     void setNonRealtime (bool isNonRealtime) noexcept override;
     bool isBusesLayoutSupported (const BusesLayout& l) const override
     {
+        if (kMidiFxBuild) return l.inputBuses.isEmpty() && l.outputBuses.isEmpty();
         return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
             && (l.inputBuses.isEmpty() || l.getMainInputChannelSet().isDisabled());
     }
@@ -77,8 +78,16 @@ public:
 
     const juce::String getName() const override { return "MidiShip Link Host"; }
     bool acceptsMidi() const override  { return true; }
-    bool producesMidi() const override { return false; }
-    bool isMidiEffect() const override { return false; }
+    bool producesMidi() const override { return kMidiFxBuild; }
+    bool isMidiEffect() const override { return kMidiFxBuild; }
+    // "MidiShip Link Host (MIDI FX)" (Logic MIDI FX slot, AU aumi): same code, nothing hosted,
+    // the faders/encoder go out as (14-bit) CCs into the instrument's MIDI stream.
+   #if MSH_MIDI_FX
+    static constexpr bool kMidiFxBuild = true;
+   #else
+    static constexpr bool kMidiFxBuild = false;
+   #endif
+    bool passesThrough() const noexcept            { return kMidiFxBuild || dawMode.load(); }
     double getTailLengthSeconds() const override { return innerTail.load(); }
 
     int getNumPrograms() override { return 1; }
@@ -97,6 +106,28 @@ public:
     void unloadInstrument();
     bool hasInstrument() const                     { return inner != nullptr; }
     juce::AudioPluginInstance* getInstrument()     { return inner.get(); }
+
+    // Instrument source B, "DAW instrument": nothing hosted, the faders drive the other plug-ins on this track
+    // through the DAW (REAPER). See DawInstrument.h.
+    bool canUseDawInstrument();                    // message thread
+    void useDawInstrument();                       // message thread
+    bool isDawInstrument() const noexcept          { return dawMode.load(); }
+    std::atomic<bool> dawMode { false };
+    std::atomic<bool> quickControls { false };
+    bool qcTouchSent[kNumFaders] {};
+    bool motorDue[kNumSlots] {};   // a motor target held back while the fader was busy (touched / just moved by hand)
+    void deviceFaderForTest (int slot, int v7) { applyDeviceCC (deviceChannel(), deviceCcFor (slot), (uint8_t) v7); }
+    int deviceChannelForTest() const { return deviceChannel(); }
+    int deviceCcForTest (int slot) const { return deviceCcFor (slot); }
+    void deviceMidiForTest (uint8_t st, uint8_t d1, uint8_t d2)   // as from the device, also when isolated
+    {
+        const bool iso = isolatedForTest.exchange (false);
+        midiFromDevice (st, d1, d2);
+        isolatedForTest = iso;
+    }
+     // DAW instrument via Cubase Quick Controls (always drives the device)
+    bool hostIsCubase() const;
+    bool cubaseForTest = false;
     juce::String instrumentName() const;
     juce::String loadError;                        // last load error (shown in the GUI)
     bool isLoading() const                         { return loadingCount > 0; }
@@ -172,9 +203,12 @@ public:
     std::atomic<int64_t> hwTouchMs[kNumFaders] {};
 
     std::atomic<bool> followTrack { true };
-    bool drivesDevice() const noexcept   { return ! followTrack.load() || port->isOwner (this); }
+    bool drivesDevice() const noexcept   { return ! followTrack.load() || quickControls.load() || port->isOwner (this); }
     void claimByUser() noexcept          { if (followTrack.load()) port->claimOwner (this); }
     std::atomic<bool> followSurface { true };
+    // AU in REAPER: REAPER gives its API (IsTrackSelected) to VST3 only, so this instance cannot follow the selected track
+    juce::String getTrackNameForUi() const { return trackName; }
+    bool reaperWithoutTrackInfo() const { return reaperHost == nullptr && wrapperType == wrapperType_AudioUnit && juce::PluginHostType().isReaper(); }
     uint32_t seenSurfaceSeq = 0;
     juce::String surfaceAlias;
     bool wasOwnerMsg = false;
@@ -183,6 +217,8 @@ public:
     VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
     void setIHostApplication (Steinberg::FUnknown*) override;
     void* reaperHost = nullptr;
+    bool makeReaperFxApi (struct ReaperFxApi&);   // ReaperHost.cpp
+    std::shared_ptr<struct ReaperFxApi> dawApiForTest;   // tests: a stub REAPER instead of the real one
     bool (*reaperIsTrackSelected) (void*) = nullptr;
     bool reaperWasSelected = false;
     bool followReaperSelection();
@@ -224,6 +260,14 @@ private:
     // --- hosted synth ---
     std::unique_ptr<juce::AudioPluginInstance> inner;   // changed only on the message thread under innerLock
     juce::SpinLock innerLock;
+    // Hosts that stop calling processBlock for an idle track (REAPER: track not armed, transport stopped) would
+    // leave the motors where they are when that track becomes the selected one. The timer then runs the device
+    // part of processBlock itself (no audio, no play head); processLock keeps it apart from the audio thread.
+    juce::SpinLock processLock;
+    juce::AudioBuffer<float> idleAudio { 2, 32 };
+    juce::MidiBuffer idleMidi;
+    int idleTick = 0;
+    void processInternal (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool idle);
     std::unique_ptr<SynthWindow> synthWindow;
     int  editorsOpen = 0;                                // message thread
     bool synthPosValid = false;                          // last synth window position (per instance, saved in state)
@@ -270,7 +314,7 @@ private:
     bool                  rowGestureFromSynth[kNumRows] {};
     std::atomic<bool>     latencyDirty { false }, paramInfoDirty { false };
     void audioProcessorParameterChanged (juce::AudioProcessor*, int index, float value) override;
-    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override;
+    void audioProcessorChanged (juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails&) override;
     void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int index) override;
     void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int index) override;
     void syncFromSynth();                                // message thread (timer)

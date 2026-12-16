@@ -24,7 +24,7 @@ NOTARY_PROFILE="${NOTARY_PROFILE:-MidiShipNotary}"            # xcrun notarytool
 PKG_ID="com.midiship.linkhost"
 # ------------------------------------------------------------------------------
 
-VERSION=$(sed -n 's/^project(MIDISHIP_LINK_HOST VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+VERSION=$(sed -n 's/^ *project(MIDISHIP_LINK_HOST VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)
 NAME="MidiShip Link Host"
 DIST="release"
 WORK="$DIST/work"
@@ -32,12 +32,19 @@ ART="build/MidiShipLinkHost_artefacts/Release"
 
 echo "== MidiShip Link Host $VERSION"
 cmake -B build -G Xcode ${JUCE_DIR:+-DFETCHCONTENT_SOURCE_DIR_JUCE="$JUCE_DIR"} >/dev/null
-cmake --build build --config Release --target MidiShipLinkHost_AU MidiShipLinkHost_VST3 LinkHostScanner -- -quiet
+cmake --build build --config Release --target MidiShipLinkHost_AU MidiShipLinkHost_VST3 MidiShipLinkHostFX_AU LinkHostScanner -- -quiet
 
 rm -rf "$DIST"
 mkdir -p "$WORK/au" "$WORK/vst3"
 ditto "$ART/AU/$NAME.component" "$WORK/au/$NAME.component"
 ditto "$ART/VST3/$NAME.vst3"    "$WORK/vst3/$NAME.vst3"
+# the same plug-in as a Logic MIDI FX (AU aumi), installed next to the instrument component
+FXNAME="$NAME (MIDI FX)"
+FXB="$WORK/au/$FXNAME.component"
+ditto "build/MidiShipLinkHostFX_artefacts/Release/AU/$FXNAME.component" "$FXB"
+mkdir -p "$FXB/Contents/Resources"
+cp LICENSE THIRD_PARTY_NOTICES.md "$FXB/Contents/Resources/"
+cp -R licenses "$FXB/Contents/Resources/"
 # VST3 scan helper (separate process) inside each bundle; signed before the bundle
 for b in "$WORK/au/$NAME.component" "$WORK/vst3/$NAME.vst3"; do
     mkdir -p "$b/Contents/Resources"
@@ -58,6 +65,7 @@ if security find-identity -v -p codesigning | grep -q "$APP_IDENTITY"; then
         codesign --force --options runtime --timestamp --sign "$APP_IDENTITY" "$b/Contents/Resources/LinkHostScanner"
         codesign --force --deep --options runtime --timestamp --sign "$APP_IDENTITY" "$b"
     done
+    codesign --force --deep --options runtime --timestamp --sign "$APP_IDENTITY" "$FXB"
     echo "Signed with: $APP_IDENTITY"
 else
     SIGNED=0
@@ -65,9 +73,10 @@ else
         codesign --force --sign - "$b/Contents/Resources/LinkHostScanner"
         codesign --force --deep --sign - "$b"
     done
+    codesign --force --deep --sign - "$FXB"
     echo "WARNING: no '$APP_IDENTITY' identity: ad-hoc signature only"
 fi
-for b in "$WORK/au/$NAME.component" "$WORK/vst3/$NAME.vst3"; do
+for b in "$WORK/au/$NAME.component" "$WORK/vst3/$NAME.vst3" "$FXB"; do
     codesign --verify --deep --strict "$b"
 done
 
@@ -98,7 +107,7 @@ cat > "$WORK/distribution.xml" <<EOF
         <line choice="au"/>
         <line choice="vst3"/>
     </choices-outline>
-    <choice id="au" title="Audio Unit (Logic Pro, GarageBand, MainStage)"><pkg-ref id="$PKG_ID.au"/></choice>
+    <choice id="au" title="Audio Unit + MIDI FX (Logic Pro, GarageBand, MainStage)"><pkg-ref id="$PKG_ID.au"/></choice>
     <choice id="vst3" title="VST3 (Ableton Live, Cubase, Reaper, ...)"><pkg-ref id="$PKG_ID.vst3"/></choice>
     <pkg-ref id="$PKG_ID.au"   version="$VERSION">au.pkg</pkg-ref>
     <pkg-ref id="$PKG_ID.vst3" version="$VERSION">vst3.pkg</pkg-ref>
@@ -123,7 +132,7 @@ if [ "$PKG_SIGNED" = 1 ]; then
         xcrun notarytool submit "$PKG" --keychain-profile "$NOTARY_PROFILE" --wait
         xcrun stapler staple "$PKG"
         # the bundles inside the zip are covered by the same notarization ticket
-        for b in "$WORK/au/$NAME.component" "$WORK/vst3/$NAME.vst3"; do xcrun stapler staple "$b" || true; done
+        for b in "$WORK/au/$NAME.component" "$WORK/vst3/$NAME.vst3" "$FXB"; do xcrun stapler staple "$b" || true; done
         NOTARIZED=1
     else
         echo "WARNING: keychain profile '$NOTARY_PROFILE' not found: not notarized"
@@ -135,6 +144,7 @@ ZIPDIR="$WORK/zip/MidiShip-Link-Host-$VERSION"
 mkdir -p "$ZIPDIR"
 ditto "$WORK/au/$NAME.component" "$ZIPDIR/$NAME.component"
 ditto "$WORK/vst3/$NAME.vst3"    "$ZIPDIR/$NAME.vst3"
+ditto "$FXB" "$ZIPDIR/$FXNAME.component"
 python3 make_pdf.py >/dev/null || true
 python3 make_pdf.py README.ru.md docs/USER_GUIDE.ru.pdf ru "Руководство пользователя" >/dev/null || true
 cp README.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md docs/USER_GUIDE.pdf "$ZIPDIR/"

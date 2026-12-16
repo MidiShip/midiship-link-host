@@ -1,5 +1,33 @@
 # MidiShip Link Host — changelog
 
+## 1.2.0
+* **Instrument source** (right-click, REAPER and Cubase): *Hosted plug-in* (as before) or *DAW instrument* —
+  MidiShip-M controls an instrument that runs in the DAW itself:
+  * REAPER: any plug-in on the same track, both directions, Learn by touching a knob, bindings survive moving FX;
+  * Cubase/Nuendo: Quick Controls 1–5 of the selected track through the MIDI Remote script; fader touch goes to
+    Cubase (automation Touch / Latch);
+  * Logic Pro: new **MidiShip Link Host (MIDI FX)** component for the MIDI FX slot — faders send CCs into the instrument.
+* **Cubase link through MidiShip-M itself** (firmware 1.7+): the device's second USB MIDI port *MidiShip-M Host*
+  (Windows: *MIDIIN2 / MIDIOUT2 (MidiShip-M)*) carries the MIDI Remote script; the device relays it to Link Host.
+  No loopMIDI / IAC bus. With older firmware a virtual port of any name still works (found automatically).
+  Updated MIDI Remote script: detects the Host port; announces itself on start and answers the plug-in's query
+  (no constant traffic).
+* **Simpler menus:** no Settings submenu. Device port, Cubase link, follow selected track and timing are automatic
+  (choices saved by older versions are ignored); the fader menu is Bind / Learn / Unbind; CC numbers, 14-bit CC,
+  Send All CC and the Info screen are on the controller in the window (hold the encoder / click it 10 times).
+  The Wi-Fi copy of the CC assignments is gone (USB SysEx writes them).
+* Fix: a fader moved by hand on a track did not return to that track's value when the track was selected again.
+* Fix (Logic): an automation jump (0 → max) right after the device reported its fader was lost; the motor stayed.
+* REAPER: selecting an idle track (not armed, transport stopped) now moves the motors. Track follow needs the
+  VST3 version (REAPER gives the AU version no track info; the Info screen says "REAPER AU: use VST3").
+* Windows: Cubase script messages are read with WinMM directly (SysEx reassembled); virtual ports and the Host port
+  are never taken for MidiShip-M.
+
+## 1.1.0 (beta)
+* **Windows 10/11 (64-bit), VST3** — first beta. Installer (Inno Setup) built by GitHub Actions.
+  Cubase track follow through a loopMIDI / Windows MIDI Services port "MidiShip Host Select"; REAPER as on the Mac.
+* macOS build unchanged (CoreMIDI); the device connection is now behind a platform interface.
+
 ## 1.0.2
 * Opening the Link Host window in the DAW also opens the loaded instrument's window (at its last position);
   closing Link Host closes it. Settings → *Open instrument window with plug-in* (on by default).

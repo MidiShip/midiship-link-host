@@ -42,7 +42,6 @@ private:
     void showMenu (int forSlot);
     void showParamPicker (int slot);
     juce::PopupMenu instrumentMenu();
-    juce::PopupMenu settingsMenu();
     juce::Rectangle<int> slotScreenBounds (int slot) const;
     void oledClick (juce::Point<float>);
     void knobTurn (bool right, bool pressed);

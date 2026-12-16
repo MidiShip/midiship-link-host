@@ -178,7 +178,11 @@ void ShipUi::drawInfo()
     if (port.isConnected())
     {
         print (port.getConnectedName().substring (0, 21));
-        setCursor (0, 3); print (proc.cc14.load() ? "MIDI 1.0, 14-bit CC" : "MIDI 1.0, 7-bit CC");
+        setCursor (0, 3);
+        const int in = port.getInputStatus();
+        if (in == 1)      print (proc.cc14.load() ? "MIDI 1.0, 14-bit CC" : "MIDI 1.0, 7-bit CC");
+        else if (in == 2) print ("IN busy: off in DAW");
+        else              print ("IN: not found");
     }
     else
     {
@@ -197,12 +201,33 @@ void ShipUi::drawInfo()
     setCursor (0, 5); print (hw);
     static const char* httpText[] = { "-", "ok", "error", "..." };
     setCursor (0, 6);
+    if (proc.deviceIp.isEmpty() && proc.port->surfaceHandshake() && proc.port->getHostPortName().isNotEmpty())
+    {
+        // Cubase: the track the script reports as selected / this plug-in's own track (they must match to switch)
+        print ("Sel:" + oledAscii (proc.port->getSelectedStripName()).substring (0, 8) + " Me:" + oledAscii (proc.getTrackNameForUi()).substring (0, 6));
+    }
+    else if (! proc.port->surfaceHandshake() && proc.port->getHostPortName().isNotEmpty())
+    {
+        // Cubase port chosen/learned but no script yet: open? messages / SysEx / script SysEx received, last SysEx id
+        auto& p = *proc.port;
+        const int last = p.hostLastSx.load();
+        print (juce::String (p.hostPortOpen() ? "CB:on" : "CB:off") + " m" + juce::String (juce::jmin (999, p.hostRxAll.load()))
+               + " s" + juce::String (juce::jmin (99, p.hostRxSysEx.load())) + " k" + juce::String (juce::jmin (99, p.hostRxScript.load()))
+               + " " + (last < 0 ? juce::String ("-") : juce::String::toHexString (last)));
+    }
+    else
     print (proc.deviceIp.isEmpty() ? juce::String ("Wi-Fi: off")
                                    : "Wi-Fi: " + juce::String (httpText[juce::jlimit (0, 3, proc.httpState->load())]));
     if (proc.followSurface.load())
     {
         setCursor (0, 7);
-        print (proc.port->surfaceHandshake() ? juce::String ("Surface ok  Click:exit") : juce::String ("Surface --  Click:exit"));
+        const auto host = proc.port->getHostPortName();
+        if (proc.reaperWithoutTrackInfo() && ! proc.port->surfaceHandshake())   // no Mackie surface set up in REAPER either
+            print (juce::String ("REAPER AU: use VST3"));   // AU in REAPER cannot learn which track is selected
+        else if (proc.port->surfaceHandshake() && host.isNotEmpty())
+            print ("Cubase: " + oledAscii (host).substring (0, 13));   // the script's port
+        else
+            print (proc.port->surfaceHandshake() ? juce::String ("Surface ok  Click:exit") : juce::String ("Surface --  Click:exit"));
     }
     else
     {
@@ -244,7 +269,9 @@ juce::String ShipUi::synthLine() const
     auto& sc = *proc.scanner;
     if (proc.learnRow.load() >= 0) return "Learn: move synth knob";
     if (proc.learnSlot.load() >= 0) return "Learn: move MidiShip";
+    if (LinkHostProcessor::kMidiFxBuild) return "MIDI FX: CC out";
     if (proc.isLoading())          return "Loading " + oledAscii (proc.instrumentName());
+    if (proc.isDawInstrument())    return proc.quickControls.load() ? "Quick Controls" : "Track FX";
     if (proc.hasInstrument())      return oledAscii (proc.instrumentName());
     if (proc.loadError.isNotEmpty()) return "Load failed";
     if (sc.isScanning())           return "Scan VST3 " + juce::String (juce::roundToInt (sc.scanProgress() * 100.0f)) + "%";

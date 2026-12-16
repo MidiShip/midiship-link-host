@@ -1,0 +1,99 @@
+# Copyright (c) 2026 MidiShip
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Builds MidiShip Link Host for Windows (VST3 + installer) and checks the macOS build.
+# On a pushed tag v*, the Windows installer and zip are attached to the GitHub Release.
+name: build
+
+on:
+  push:
+    branches: [ main, windows, dawsynth ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # attach files to a Release on tags
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: |
+          v=$(sed -n 's/^ *project(MIDISHIP_LINK_HOST VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version $v"
+
+      - name: Configure (newest Visual Studio on the runner, x64)
+        # no -G: CMake picks the Visual Studio version that is installed (2022 or 2026)
+        run: |
+          cmake --version
+          cmake -B build -A x64
+
+      - name: Build VST3 and scanner
+        run: cmake --build build --config Release --target MidiShipLinkHost_VST3 LinkHostScanner --parallel
+
+      - name: Stage files
+        shell: bash
+        run: |
+          set -e
+          NAME="MidiShip Link Host"
+          VST="build/MidiShipLinkHost_artefacts/Release/VST3/$NAME.vst3"
+          ls -R "$VST" | head -40
+          mkdir -p stage/docs stage/cubase
+          cp -R "$VST" "stage/$NAME.vst3"
+          # VST3 scan helper next to the plug-in DLL
+          cp build/LinkHostScanner_artefacts/Release/LinkHostScanner.exe "stage/$NAME.vst3/Contents/x86_64-win/"
+          mkdir -p "stage/$NAME.vst3/Contents/Resources"
+          cp LICENSE THIRD_PARTY_NOTICES.md docs/USER_GUIDE.pdf docs/USER_GUIDE.ru.pdf "stage/$NAME.vst3/Contents/Resources/"
+          cp -R licenses "stage/$NAME.vst3/Contents/Resources/"
+          cp docs/USER_GUIDE.pdf docs/USER_GUIDE.ru.pdf README.md README.ru.md CHANGELOG.md stage/docs/
+          cp -R licenses stage/
+          cp LICENSE stage/LICENSE.txt
+          cp THIRD_PARTY_NOTICES.md stage/
+          cp cubase/MidiShip_LinkHost.midiremote cubase/midiship_link_host_select.js stage/cubase/
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DStage=$PWD\stage" installer\LinkHost.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          Compress-Archive -Path "stage\*" -DestinationPath "release\MidiShip-Link-Host-$v-Windows.zip"
+          Get-ChildItem release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MidiShip-Link-Host-${{ steps.ver.outputs.version }}-Windows
+          path: release/*
+
+      - name: Attach to Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+
+  macos:
+    # build check only (no signing); the macOS release is made with release.sh
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -G Xcode
+      - name: Build AU, VST3, scanner and test
+        run: cmake --build build --config Release --target MidiShipLinkHost_AU MidiShipLinkHost_VST3 MidiShipLinkHostFX_AU LinkHostScanner LinkHostTest -- -quiet
+      - name: Test
+        continue-on-error: true
+        run: build/LinkHostTest_artefacts/Release/LinkHostTest

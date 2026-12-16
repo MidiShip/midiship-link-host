@@ -162,6 +162,8 @@ namespace
         {
             auto ep = get (i);
             auto name = endpointName (ep);
+            // the device's second (Host) port is the Cubase surface's, never the device itself
+            if (MidiShipPort::isDeviceHostPortName (name) && ! wanted.containsIgnoreCase ("Host")) continue;
             int score = 0;
             if (name.equalsIgnoreCase (wanted))                     score = 3;
             else if (name.startsWithIgnoreCase (wanted))            score = 2;
@@ -210,6 +212,7 @@ MidiShipPort::MidiShipPort()
                 if (auto* self = weak.get())
                 {
                     self->rescan();
+                    self->rescanHostPort();
                     if (self->onDevicesChanged) self->onDevicesChanged();
                 }
             });
@@ -234,12 +237,15 @@ MidiShipPort::MidiShipPort()
     // (F0 7D 4D 53 50 <name> F7). The bus exists before Cubase starts, unlike our own virtual ports.
     MIDIPortRef sp = 0;
     if (MIDIInputPortCreateWithBlock (c, CFSTR ("MidiShip Link Host Select In"), &sp,
-            ^(const MIDIPacketList* list, void*) {
+            ^(const MIDIPacketList* list, void* from) {
+                selectFrom = (uint32_t) (uintptr_t) from;   // the source (refCon given when connecting it)
                 midi1::selectIn.feed (list, [this] (const uint32_t* w, uint32_t n) { handleSelectWords (w, n); });
             }) == noErr)
         selectPort = sp;
 
+    loadHostPortSettings();
     rescan();
+    rescanHostPort();
 }
 
 MidiShipPort::~MidiShipPort()
@@ -286,9 +292,13 @@ void MidiShipPort::handlePacketWords (const uint32_t* words, uint32_t count)
             if (sysexIn.size() < 1024) sysexIn.insert (sysexIn.end(), b, b + n);
             if (st == 0 || st == 3)
             {
-                std::lock_guard<std::mutex> g (lock);
-                for (auto* l : listeners)
-                    l->sysexFromDevice (sysexIn.data(), sysexIn.size());
+                // the Cubase script through the device's Host port (relayed by the firmware): not for the listeners
+                if (! handleDeviceScriptSysEx (sysexIn.data(), sysexIn.size()))
+                {
+                    std::lock_guard<std::mutex> g (lock);
+                    for (auto* l : listeners)
+                        l->sysexFromDevice (sysexIn.data(), sysexIn.size());
+                }
                 sysexIn.clear();
             }
         }
@@ -350,6 +360,134 @@ void MidiShipPort::sendSysEx (const uint8_t* payload, size_t size)
     midi1::PacketBuf pb;
     if (pb.fill (words.data(), words.size(), 0))
         MIDISend ((MIDIPortRef) outPort, dest, pb.list());
+}
+
+// Destination to the script: same name as the source it talks from (IAC bus, virtual port), else the default name
+static MIDIEndpointRef findHostDestination (const juce::String& name)
+{
+    for (auto want : { name, juce::String (MidiShipPort::kDefaultHostPort) })
+        if (want.isNotEmpty())
+            for (ItemCount i = 0, n = MIDIGetNumberOfDestinations(); i < n; ++i)
+                if (auto d = MIDIGetDestination (i); endpointName (d) == want)
+                    return d;
+    return 0;
+}
+
+bool MidiShipPort::hostScriptPortFound() const { return findHostDestination (getHostPortName()) != 0; }
+
+juce::StringArray MidiShipPort::getHostPortCandidates() const
+{
+    juce::StringArray names;
+    if (const auto h = getDeviceHostPortName(); h.isNotEmpty()) names.add (h);   // through the device (simplest)
+    for (ItemCount i = 0, n = MIDIGetNumberOfSources(); i < n; ++i)
+    {
+        auto s = MIDIGetSource (i);
+        if (s == (MIDIEndpointRef) connectedSource || s == (MIDIEndpointRef) surfaceSrc) continue;
+        if (endpointName (s).containsIgnoreCase ("MidiShip Link") || isDeviceHostPortName (endpointName (s))) continue;
+        names.addIfNotAlreadyThere (endpointName (s));
+    }
+    return names;
+}
+
+// A port made by an app (no hardware entity) or an IAC bus: the only places a query may go
+static bool isVirtualDestination (MIDIEndpointRef d)
+{
+    MIDIEntityRef ent = 0;
+    if (MIDIEndpointGetEntity (d, &ent) != noErr || ent == 0) return true;
+    MIDIDeviceRef dev = 0;
+    if (MIDIEntityGetDevice (ent, &dev) != noErr || dev == 0) return true;
+    CFStringRef owner = nullptr;
+    bool iac = false;
+    if (MIDIObjectGetStringProperty (dev, kMIDIPropertyDriverOwner, &owner) == noErr && owner != nullptr)
+    {
+        iac = juce::String::fromCFString (owner).containsIgnoreCase ("IACDriver");
+        CFRelease (owner);
+    }
+    return iac;
+}
+
+static void sendQueryTo (uint32_t outPort, MIDIEndpointRef dest)
+{
+    alignas (8) Byte buf[256];
+    auto* list = reinterpret_cast<MIDIPacketList*> (buf);
+    auto* pkt = MIDIPacketListInit (list);
+    if (MIDIPacketListAdd (list, sizeof (buf), pkt, 0, sizeof (MidiShipPort::kHostQuery), MidiShipPort::kHostQuery) != nullptr)
+        MIDISend ((MIDIPortRef) outPort, dest, list);
+}
+
+void MidiShipPort::rescanHostPort (bool forget)
+{
+    if (forget)
+    {
+        {
+            std::lock_guard<std::mutex> g (lock);
+            hostLearned = {};
+        }
+        learnedSource = 0;
+        lastScriptSource = 0;
+        surfaceConnected = false;
+    }
+    if (hostViaDevice())   // the Cubase surface is on the device's Host port: talk through the device
+    {
+        hostOnlySource = 0xFFFFFFFFu;   // ignore the script on other ports
+        hostDest = 0;
+        sendToHostScript (kHostQuery, (int) sizeof (kHostQuery));
+        return;
+    }
+    const auto choice = getHostPortChoice();
+    MIDIEndpointRef only = 0;
+    if (choice.isNotEmpty())
+        for (ItemCount i = 0, n = MIDIGetNumberOfSources(); i < n && only == 0; ++i)
+            if (auto s = MIDIGetSource (i); endpointName (s) == choice) only = s;
+    hostOnlySource = only != 0 ? (uint32_t) only : 0u;   // the chosen port is missing: accept the script from any port
+    hostDest = (uint32_t) findHostDestination (getHostPortName());
+
+    // ask the script to answer (it no longer sends its beacon all the time): the known port, or (Auto, nothing
+    // known) every virtual port / IAC bus. Never the device, never our own ports.
+    if (outPort == 0) return;
+    const auto dev = (MIDIEndpointRef) destination.load (std::memory_order_acquire);
+    if (const auto known = (MIDIEndpointRef) hostDest.load(); known != 0 && known != dev)
+        sendQueryTo (outPort, known);
+    else if (choice.isEmpty())
+        for (ItemCount i = 0, n = MIDIGetNumberOfDestinations(); i < n; ++i)
+        {
+            auto d = MIDIGetDestination (i);
+            const auto name = endpointName (d);
+            if (d == dev || name.containsIgnoreCase ("MidiShip Link") || name.containsIgnoreCase ("MidiShip-M")) continue;
+            if (isVirtualDestination (d)) sendQueryTo (outPort, d);
+        }
+}
+
+void MidiShipPort::pumpHostPort()
+{
+    if (hostViaDevice()) return;
+    const auto src = lastScriptSource.load();
+    if (src == 0 || src == learnedSource) return;
+    learnedSource = src;
+    const auto name = endpointName ((MIDIEndpointRef) src);
+    if (name.isEmpty()) return;
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> g (lock);
+        changed = hostLearned != name;
+        hostLearned = name;
+    }
+    if (changed) saveHostPortSettings();
+    hostDest = (uint32_t) findHostDestination (name);
+}
+
+bool MidiShipPort::hostPortOpen() const { return selectPort != 0; }
+
+void MidiShipPort::sendToHostScriptPort (const uint8_t* bytes, int n)
+{
+    auto dest = (MIDIEndpointRef) hostDest.load();
+    if (dest == 0) dest = findHostDestination (getHostPortName());
+    if (dest == 0 || outPort == 0 || n <= 0 || n > 64) return;
+    alignas (8) Byte buf[256];
+    auto* list = reinterpret_cast<MIDIPacketList*> (buf);
+    auto* pkt = MIDIPacketListInit (list);
+    if (MIDIPacketListAdd (list, sizeof (buf), pkt, 0, (ByteCount) n, bytes) != nullptr)
+        MIDISend ((MIDIPortRef) outPort, dest, list);
 }
 
 //==============================================================================
@@ -529,6 +667,7 @@ juce::String MidiShipPort::getSelectedStripName() const
 
 void MidiShipPort::pumpOwnership()
 {
+    pumpHostPort();
     if (! claimToPost.exchange (false) || notifyPostToken < 0) return;
     const auto o = owner.load();
     if (o == 0 || o == kExternal) return;
@@ -601,6 +740,7 @@ void MidiShipPort::rescan()
         if (connectedSource != 0) MIDIPortDisconnectSource ((MIDIPortRef) inPort, (MIDIEndpointRef) connectedSource);
         if (src != 0)             MIDIPortConnectSource ((MIDIPortRef) inPort, src, nullptr);
         connectedSource = (uint32_t) src;
+        inputStatus = src != 0 ? 1 : 0;
     }
 
     if (selectPort != 0)
@@ -613,15 +753,22 @@ void MidiShipPort::rescan()
         {
             auto s = MIDIGetSource (i);
             if (s == src || s == (MIDIEndpointRef) surfaceSrc) continue;
-            if (endpointName (s).containsIgnoreCase ("MidiShip Link")) continue;
-            if (MIDIPortConnectSource ((MIDIPortRef) selectPort, s, nullptr) == noErr)
+            if (endpointName (s).containsIgnoreCase ("MidiShip Link") || isDeviceHostPortName (endpointName (s))) continue;
+            if (MIDIPortConnectSource ((MIDIPortRef) selectPort, s, (void*) (uintptr_t) s) == noErr)
                 selectSources.push_back ((uint32_t) s);
         }
         selectSource = selectSources.empty() ? 0 : selectSources.front();
     }
 
+    // the device's Host port (firmware with the relay): Cubase uses it, we talk through the device
+    juce::String hostName;
+    if (src != 0 || dest != 0)
+        for (ItemCount i = 0, n = MIDIGetNumberOfSources(); i < n; ++i)
+            if (auto nm = endpointName (MIDIGetSource (i)); isDeviceHostPortName (nm)) { hostName = nm; break; }
+
     std::lock_guard<std::mutex> g (lock);
     connectedName = destName;
+    deviceHostName = hostName;
 }
 
 void MidiShipPort::handleSelectWords (const uint32_t* words, uint32_t count)
@@ -639,6 +786,14 @@ void MidiShipPort::handleSelectWords (const uint32_t* words, uint32_t count)
         if (selectSx.size() < 256) selectSx.insert (selectSx.end(), b, b + n);
         if (st != 0 && st != 3) continue;
         const auto& d = selectSx;
+        if (isScriptSysEx (d.data(), d.size()))
+        {
+            // only from the chosen port; remember where the script talks from (Auto)
+            const auto from = selectFrom.load(), only = hostOnlySource.load();
+            if (only != 0 && from != only) { selectSx.clear(); continue; }
+            lastScriptSource = from;
+            if (d[3] == 0x48) { surfaceConnected = true; selectSx.clear(); continue; }   // beacon
+        }
         if (d.size() >= 7 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x51 && d[4] < kFeedbackSlots)
         {
             feedbackValue[d[4]] = ((int) d[5] << 7) | d[6];      // HOST_VALUE

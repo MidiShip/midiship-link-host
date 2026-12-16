@@ -318,14 +318,23 @@ void DeviceView::drawOled (juce::Graphics& g)
     g.fillRect (act.expanded (0.3f * K));
 
     const float px = act.getWidth() / 128.0f, py = act.getHeight() / 64.0f;
+    // Cell edges are snapped to physical screen pixels: with fractional display scaling (Windows 125 %/150 %)
+    // unsnapped cells of ~1.5 px leave whole rows/columns blank. The dark gap between dots is drawn
+    // only when a dot is at least 4 physical pixels wide.
+    const float phys = juce::jmax (0.1f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const auto snap = [phys] (float v) { return std::round (v * phys) / phys; };
+    const bool gaps = px * phys >= 4.0f && py * phys >= 4.0f;
+    const float gap = 1.0f / phys;
     juce::RectangleList<float> glow, lit;
     const auto& pix = proc.ui.pixels;
     for (int y = 0; y < 64; ++y)
         for (int x = 0; x < 128; ++x)
             if (pix[y][x])
             {
-                const juce::Rectangle<float> cell (act.getX() + x * px, act.getY() + y * py, px, py);
-                lit.addWithoutMerging (cell.reduced (px * 0.07f, py * 0.07f));
+                const float x0 = snap (act.getX() + x * px), x1 = snap (act.getX() + (x + 1) * px);
+                const float y0 = snap (act.getY() + y * py), y1 = snap (act.getY() + (y + 1) * py);
+                const auto cell = juce::Rectangle<float>::leftTopRightBottom (x0, y0, x1, y1);
+                lit.addWithoutMerging (gaps ? cell.withTrimmedRight (gap).withTrimmedBottom (gap) : cell);
                 glow.addWithoutMerging (cell.expanded (px * 0.35f, py * 0.35f));
             }
     g.setColour (oledOn.withAlpha (0.10f));
@@ -693,26 +702,7 @@ void DeviceView::showMenu (int forSlot)
             proc.startParamLearn (forSlot);
             proc.showSynthWindow();
         });
-        m.addItem (juce::String ("Unbind parameter (back to CC)"), proc.row (forSlot).hasParam(), false, [this, forSlot] { proc.bindRow (forSlot, -1); });
-        m.addItem (juce::String ("Learn CC: next CC from MidiShip-M"), true, proc.learnSlot.load() == forSlot, [this, forSlot]
-        {
-            if (proc.learnSlot.load() == forSlot) proc.cancelLearn(); else proc.startLearn (forSlot);
-        });
-        juce::PopupMenu cc;
-        auto& pr = proc.presets[proc.currentPreset];
-        const int cur = forSlot == kEncSlot ? pr.encCC : pr.faderCC[forSlot];
-        for (int v = 0; v <= 95; ++v)
-        {
-            if (v > 0 && v % 16 == 0) cc.addColumnBreak();
-            cc.addItem (juce::String (v), true, v == cur, [this, forSlot, v]
-            {
-                auto& p = proc.presets[proc.currentPreset];
-                (forSlot == kEncSlot ? p.encCC : p.faderCC[forSlot]) = v;
-                proc.applyPresetFromUser();
-                repaint();
-            });
-        }
-        m.addSubMenu (juce::String ("CC number (preset ") + juce::String (proc.currentPreset + 1) + ")", cc);
+        m.addItem (juce::String ("Unbind"), proc.row (forSlot).hasParam(), false, [this, forSlot] { proc.bindRow (forSlot, -1); });
         m.addSeparator();
     }
     else if (proc.learnRow.load() >= 0 || proc.learnSlot.load() >= 0)
@@ -722,12 +712,37 @@ void DeviceView::showMenu (int forSlot)
     }
 
     // --- instrument ---
+    if (LinkHostProcessor::kMidiFxBuild)
+    {
+        m.addSectionHeader (juce::String ("MIDI FX: faders send CC to the instrument"));
+        m.addItem (juce::String ("In the synth: MIDI Learn, or Logic Smart Controls"), false, false, nullptr);
+    }
+    else
+    {
     m.addSectionHeader (has ? juce::String ("Synth: ") + proc.instrumentName()
                             : (proc.isLoading() ? juce::String::fromUTF8 ("Loading: ") + proc.instrumentName() : juce::String ("No synth loaded")));
     if (proc.loadError.isNotEmpty() && ! has) m.addItem (proc.loadError, false, false, nullptr);
-    m.addSubMenu (has ? juce::String ("Replace instrument") : juce::String ("Load instrument"), instrumentMenu());
-    m.addItem (juce::String ("Show instrument window"), has, false, [this] { proc.showSynthWindow(); });
-    m.addItem (juce::String ("Unload instrument"), has, false, [this] { proc.unloadInstrument(); });
+    {
+        // A: a plug-in hosted inside Link Host; B: the faders drive the other plug-ins on this track through the DAW
+        juce::PopupMenu src;
+        const bool daw = proc.isDawInstrument();
+        src.addItem (juce::String ("Hosted plug-in"), true, ! daw, [this] { if (proc.isDawInstrument()) proc.unloadInstrument(); });
+        const bool canDaw = proc.canUseDawInstrument();
+        src.addItem (! canDaw ? juce::String ("DAW instrument (REAPER and Cubase only)")
+                     : proc.hostIsCubase() ? juce::String ("DAW instrument (Quick Controls of the selected track)")
+                                           : juce::String ("DAW instrument (plug-ins on this track)"),
+                     canDaw, daw, [this] { if (! proc.isDawInstrument()) proc.useDawInstrument(); });
+        if (canDaw || daw) m.addSubMenu (juce::String ("Instrument source"), src);   // REAPER / Cubase only
+    }
+    if (proc.isDawInstrument())
+        m.addItem (juce::String ("Show track plug-in window"), has, false, [this] { proc.showSynthWindow(); });
+    else
+    {
+        m.addSubMenu (has ? juce::String ("Replace instrument") : juce::String ("Load instrument"), instrumentMenu());
+        m.addItem (juce::String ("Show instrument window"), has, false, [this] { proc.showSynthWindow(); });
+        m.addItem (juce::String ("Unload instrument"), has, false, [this] { proc.unloadInstrument(); });
+    }
+    }
     m.addSeparator();
 
     // --- presets and screen ---
@@ -745,81 +760,7 @@ void DeviceView::showMenu (int forSlot)
     labels.addItem (juce::String ("Synth parameter name"), true, proc.showParamNames.load(), [this] { proc.showParamNames = true; });
     labels.addItem (juce::String ("CC number"), true, ! proc.showParamNames.load(), [this] { proc.showParamNames = false; });
     m.addSubMenu (juce::String ("Screen labels"), labels);
-    m.addSubMenu (juce::String ("Settings"), settingsMenu());
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
 }
 
-juce::PopupMenu DeviceView::settingsMenu()
-{
-    juce::PopupMenu m, ports, learn, offset, release, resend;
-    auto& port = *proc.port;
-
-    const auto names = port.getDestinationNames();
-    const auto pref = port.getPreferredName();
-    for (int i = 0; i < names.size(); ++i)
-        ports.addItem (names[i], true, names[i] == pref || names[i] == port.getConnectedName(),
-                       [this, n = names[i]] { proc.port->setPreferredName (n); });
-    if (names.isEmpty()) ports.addItem (juce::String ("No MIDI ports"), false, false, nullptr);
-    ports.addSeparator();
-    ports.addItem (juce::String ("Refresh list"), [this] { proc.port->rescanNow(); });
-    m.addSubMenu (juce::String ("MidiShip-M MIDI port"), ports);
-    m.addSeparator();
-
-    for (int i = 0; i < kNumSlots; ++i)
-        learn.addItem (slotName (i), true, proc.learnSlot.load() == i, [this, i] { proc.startLearn (i); });
-    m.addSubMenu (juce::String ("Learn CC (current preset)"), learn);
-    m.addItem (juce::String ("Edit CC (hold encoder)"), proc.ui.mode != ShipUi::Mode::service, proc.ui.mode == ShipUi::Mode::edit,
-               [this] { proc.ui.hold(); });
-    m.addItem (juce::String ("Service menu (10 clicks)"), proc.ui.mode == ShipUi::Mode::normal, false, [this] { proc.ui.clicks (10); });
-    m.addSeparator();
-
-    m.addItem ("14-bit CC", true, proc.cc14.load(), [this] { proc.cc14 = ! proc.cc14.load(); proc.applyPreset (true); });
-    m.addItem (juce::String ("Encoder click sends all CC (Send All CC)"), true, proc.sendAllCC.load(), [this] { proc.sendAllCC = ! proc.sendAllCC.load(); });
-    m.addItem (juce::String ("Show MIDI channel (5 clicks)"), true, proc.extended.load(), [this] { proc.extended = ! proc.extended.load(); proc.ui.presetsChangedExternally(); });
-    m.addItem (juce::String::fromUTF8 ("Unbound faders send CC to the synth"), true, proc.thruToInstrument.load(), [this] { proc.thruToInstrument = ! proc.thruToInstrument.load(); });
-    m.addItem (juce::String ("Open instrument window with plug-in"), true, proc.openSynthWithEditor.load(),
-               [this] { proc.openSynthWithEditor = ! proc.openSynthWithEditor.load(); });
-    m.addItem (juce::String ("Use host buffer time"), true, proc.useHostTime.load(), [this] { proc.useHostTime = ! proc.useHostTime.load(); });
-
-    for (float ms : { -20.0f, -10.0f, -5.0f, -2.0f, 0.0f, 2.0f, 5.0f, 10.0f, 20.0f })
-        offset.addItem ((ms > 0 ? "+" : "") + juce::String ((int) ms) + juce::String (" ms"), true, juce::approximatelyEqual (proc.latencyMs.load(), ms),
-                        [this, ms] { proc.latencyMs = ms; });
-    m.addSubMenu (juce::String ("Send offset to MidiShip-M"), offset);
-    for (int ms : { 200, 400, 800, 1500 })
-        release.addItem (juce::String (ms) + juce::String (" ms"), true, proc.touchTimeoutMs.load() == ms, [this, ms] { proc.touchTimeoutMs = ms; });
-    m.addSubMenu (juce::String ("Release (without touch notes)"), release);
-    for (int ms : { 0, 500, 1000, 2000 })
-        resend.addItem (ms == 0 ? juce::String ("Off") : juce::String (ms) + juce::String (" ms"), true, proc.refreshMs.load() == ms, [this, ms] { proc.refreshMs = ms; });
-    m.addSubMenu (juce::String ("Resend values to MidiShip-M"), resend);
-
-    m.addSeparator();
-    juce::PopupMenu follow;
-    follow.addItem (juce::String ("Off (every track sends)"), true, ! proc.followTrack.load(), [this]
-    {
-        proc.followTrack = false; repaint();
-    });
-    follow.addItem (juce::String ("On touch / click on the controller"), true, proc.followTrack.load() && ! proc.followSurface.load(), [this]
-    {
-        proc.followTrack = true; proc.followSurface = false; proc.claimByUser(); repaint();
-    });
-    follow.addItem (juce::String ("On track selection (Logic, Cubase, REAPER) + touch"), true, proc.followTrack.load() && proc.followSurface.load(), [this]
-    {
-        proc.followTrack = true; proc.followSurface = true; proc.claimByUser(); repaint();
-    });
-    m.addSubMenu (juce::String ("Follow selected track"), follow);
-    m.addItem (juce::String ("MidiShip-M Wi-Fi address") + (proc.deviceIp.isNotEmpty() ? ": " + proc.deviceIp : juce::String ("...")), [this]
-    {
-        auto* w = new juce::AlertWindow (juce::String ("MidiShip-M Wi-Fi address"),
-                                         juce::String::fromUTF8 ("Device IP (Info in the service menu). The plug-in writes CC assignments there.\nEmpty = off."),
-                                         juce::MessageBoxIconType::NoIcon, this);
-        w->addTextEditor ("ip", proc.deviceIp);
-        w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-        w->addButton (juce::String ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int r)
-        {
-            if (r == 1) { proc.deviceIp = w->getTextEditorContents ("ip").trim(); proc.applyPresetFromUser (true); }
-        }), true);
-    });
-    return m;
-}

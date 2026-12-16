@@ -13,7 +13,7 @@ English: [README.md](README.md) · Руководство (PDF): [русское
 
 Кроме того: окно в виде прибора, 10 пресетов, прямая связь с прибором через CoreMIDI-порт «MidiShip-M»,
 14-bit CC, ноты касания 104–107, работа с несколькими экземплярами плагина (прибор ведёт выбранный трек:
-Logic/Mackie, REAPER, Cubase MIDI Remote), запись назначений в прибор по SysEx / Wi-Fi.
+Logic/Mackie, REAPER, Cubase MIDI Remote), запись назначений в прибор по SysEx.
 
 ![MidiShip Link Host](screenshot.png)
 
@@ -34,17 +34,18 @@ Logic/Mackie, REAPER, Cubase MIDI Remote), запись назначений в 
 * «Bind synth parameter…» — список `getParameters()` с поиском (по имени или номеру);
 * «Learn: move a knob in the synth window» — откроется окно синта; первая сдвинутая ручка привяжется.
   Параметры, которые меняются сами (LFO, индикаторы), отсеиваются в первые 0,3 с;
-* «Unbind parameter (back to CC)»; «Learn CC» (следующий CC с прибора); «CC number» этого элемента в пресете.
+* «Unbind» — снять привязку (фейдер снова шлёт CC).
 
 **Правый клик по пустому месту / экрану:**
 * «Load instrument» / «Replace instrument» — меню по производителям + «Rescan VST3», «Clear VST3 blacklist»; окно синта открывается сразу после загрузки;
 * «Show instrument window», «Unload instrument»;
-* окно синта открывается вместе с окном Link Host (на прежнем месте) и закрывается вместе с ним —
-  «Settings» → «Open instrument window with plug-in», по умолчанию включено;
+* «Instrument source» — только в REAPER и Cubase;
+* окно синта открывается вместе с окном Link Host (на прежнем месте) и закрывается вместе с ним;
 * «Preset: N» — выбор пресета 1–10 (пресеты, как и раньше, сохраняются в проекте сами);
 * «Screen labels» — имя параметра синта / номер CC;
-* «Settings» — MIDI-порт, Learn CC, Edit CC, сервисное меню, 14-bit CC, Send All CC, CC непривязанных фейдеров в
-  синт, время буфера хоста, сдвиг отправки, отпускание, повтор значений, следование за треком, Wi-Fi адрес.
+* больше настраивать нечего: порт прибора, связь с Cubase, следование за выбранным треком и тайминг — автоматически.
+  Номера CC, 14-bit CC, Send All CC и экран Info — на самом контроллере, как на приборе: удержание энкодера
+  (Edit CC), 10 кликов (сервисное меню).
 
 ### Инструмент внутри
 * AU-инструменты (`aumu`) перечисляются сразу через AudioComponent, без создания экземпляров.
@@ -75,8 +76,10 @@ Logic/Mackie, REAPER, Cubase MIDI Remote), запись назначений в 
 * Если синт не сообщает об изменении (некоторые VST3, смена пресета синта), значения сверяются опросом раз в 200 мс.
 
 ## Установка
-Со страницы Releases на GitHub: **MidiShip-Link-Host-1.0.2.pkg** (AU и/или VST3 в /Library/Audio/Plug-Ins) или
+Со страницы Releases на GitHub: **MidiShip-Link-Host-1.2.0.pkg** (AU и/или VST3 в /Library/Audio/Plug-Ins) или
 zip с бандлами (скопировать в `~/Library/Audio/Plug-Ins/Components` и `.../VST3`). macOS 10.13+ (Intel) или macOS 11+ (Apple silicon).
+Windows 10/11 64-bit (VST3) — см. раздел «Windows» ниже.
+Прибор MidiShip-M: рекомендуется прошивка 1.7 (связь с Cubase через сам прибор), работает с 1.5.5 и новее.
 Сборка подписана ad-hoc и не нотаризована: при первом открытии .pkg — правый клик → «Открыть»
 (или Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть»).
 
@@ -101,24 +104,82 @@ zip с бандлами (скопировать в `~/Library/Audio/Plug-Ins/Com
 2. VST3-синты: один раз «Scan VST3 instruments…». AU в Cubase не загружаются (Cubase не хостит AU,
    но наш плагин может: AU-синты тоже доступны внутри Link Host).
 3. Автоматизация Fader 1…4 / Encoder — как у любого VST3; Touch/Latch по нотам касания.
-4. Следование за выбранным треком — скрипт MIDI Remote:
-   1. Audio MIDI Setup → окно MIDI → **IAC Driver** → «Device is online» → добавить шину **MidiShip Host Select**.
-   2. Cubase → MIDI Remote Manager → **Import Script** → файл `cubase/MidiShip_LinkHost.midiremote`.
-   3. MIDI Remote → «+» (Add MIDI Controller Surface) → MidiShip → **MidiShip Link Host**, порты вход и выход —
-      «IAC Driver MidiShip Host Select» (обычно Cubase находит их сам).
+4. Следование за выбранным треком — скрипт MIDI Remote. **Прошивка MidiShip-M 1.7 или новее** (второй USB-порт прибора *MidiShip-M Host*; ничего больше ставить
+   не нужно, Mac и Windows):
+   1. Cubase → MIDI Remote Manager → **Import Script** → файл `cubase/MidiShip_LinkHost.midiremote`.
+   2. MIDI Remote → «+» (Add MIDI Controller Surface) → MidiShip → **MidiShip Link Host**. Порты вход и выход — второй
+      порт прибора: **MidiShip-M Host** (в Windows **MIDIIN2 (MidiShip-M)** / **MIDIOUT2 (MidiShip-M)**), обычно Cubase
+      подставляет их сам. Основной порт **MidiShip-M** остаётся за Link Host (в Cubase его не включать).
+   3. Всё: Link Host общается со скриптом через сам прибор (автоматически). На экране Info
+      сервисного меню видно `Cubase: MidiShip-M Host`.
+
+   *Mac: после обновления прошивки порт Host не появился?* Отсоедините MidiShip-M, откройте Audio MIDI Setup →
+   Window → **Show MIDI Studio**, удалите серые значки **MidiShip-M** (только их) и подключите прибор снова —
+   macOS запомнила устройство с одним портом. Если порта всё равно нет — перезагрузите Mac.
    Скрипт шлёт имя выбранного трека; Link Host на этом треке начинает вести MidiShip-M.
+
+   **Прошивка старше 1.7 (без порта Host) — виртуальный порт.** Audio MIDI Setup → окно MIDI → **IAC Driver** →
+   «Device is online» → добавить шину **MidiShip Host Select** и выбрать её у поверхности на вход и выход.
+
+   Виртуальный порт можно назвать **как угодно** (шина IAC, loopMIDI, Windows MIDI Services): Link Host находит его сам —
+   плагин спрашивает виртуальные порты, скрипт отвечает (и сам отзывается при запуске Cubase), порт запоминается.
+   Постоянного обмена нет, на прибор эти сообщения не уходят. С именем
+   *MidiShip Host Select* Cubase и порты для поверхности подставит сам, с другим именем выберите их вручную.
+   На экране Info сервисного меню при связи со скриптом видно `Cubase: <порт>`.
    Если импорт кнопкой не сработает: скопировать `cubase/midiship_link_host_select.js` в
    `~/Documents/Steinberg/Cubase/MIDI Remote/Driver Scripts/Local/midiship/link_host_select/` и перезапустить Cubase.
 
 ### REAPER
-1. Insert → Virtual instrument → **VST3i: MidiShip Link Host** (или AUi).
-2. Follow track работает сам: плагин спрашивает REAPER, выделен ли его трек.
+1. В REAPER вставляйте **VST3-версию**: Insert → Virtual instrument → **VST3i: MidiShip Link Host**.
+2. Follow track работает сам (всегда включено): плагин спрашивает REAPER, выделен ли его трек.
+
+AU-версия в REAPER работает со звуком и синтом, но не следит за выбранным треком и не поддерживает режим
+*DAW instrument*: REAPER не даёт AU-плагинам доступ к своему API. Если на экране Info написано
+`REAPER AU: use VST3`, замените плагин на VST3.
+
+## Источник инструмента: синт внутри или инструмент DAW
+Правая кнопка → **Instrument source**:
+* **Hosted plug-in** (по умолчанию) — Link Host загружает AU/VST3-синт внутрь себя, как описано выше.
+* **DAW instrument** — внутри ничего нет, MidiShip-M управляет инструментом, который работает в самой DAW.
+
+| DAW | Как | Фейдер → синт | Ручка синта → мотор |
+|---|---|---|---|
+| **REAPER** (Mac, Windows) | **Только VST3** (VST3i: MidiShip Link Host; AU-версия в REAPER так не умеет). Link Host на трек **перед** синтом (ReaSynth или любой VSTi/эффект), выбрать *DAW instrument*. Привязка — *Bind synth parameter…* (список «Плагин: параметр») или *Learn* (тронуть ручку в окне плагина). | да | да |
+| **Logic Pro** | **MidiShip Link Host (MIDI FX)** — в слот MIDI FX трека с инструментом (Alchemy, Retro Synth…). Фейдеры шлют в инструмент CC (номера из пресета, 14 бит, если включено); в синте назначить через MIDI Learn или Smart Controls. | да (CC) | **нет** — Logic не даёт MIDI FX доступа к параметрам инструмента. Моторы следуют автоматизации собственных параметров Link Host (Fader/Encoder). |
+| **Cubase / Nuendo** | Link Host на **отдельный** инструментальный трек, выбрать *DAW instrument*. Фейдеры 1–4 и энкодер управляют **Quick Controls 1–5 выбранного трека** через скрипт MIDI Remote (порт *MidiShip Host Select*). Quick Controls назначаются в Cubase (Inspector трека → Quick Controls). Touch / Latch: включите на треке W (запись автоматизации) и режим автоматизации Touch — касание фейдера начинает запись, отпускание её останавливает. | да | да (значение Quick Control) |
+
+В REAPER привязка хранится по ID плагина и номеру параметра, поэтому переживает перестановку плагинов на треке.
+Звук и MIDI в этом режиме проходят через Link Host насквозь. *Show track plug-in window* открывает окно
+привязанного плагина. В Cubase этот режим всегда управляет MidiShip-M (не переключается по выбранному треку).
+
+## Windows
+1. Скачайте со страницы Releases **`MidiShip-Link-Host-<версия>-Windows-Setup.exe`** и запустите.
+   Установщик пока не подписан: если появится окно SmartScreen — **«Подробнее» → «Выполнить в любом случае»**.
+   Плагин `MidiShip Link Host.vst3` ставится в `C:\Program Files\Common Files\VST3`, руководства и скрипт Cubase —
+   в `C:\Program Files\MidiShip\Link Host` (меню «Пуск» → MidiShip).
+2. Подключите MidiShip-M и **отключите его как MIDI-вход/выход в DAW** (Cubase: Studio → Studio Setup → MIDI Port Setup —
+   снять «Active»/«In 'All MIDI Inputs'» у MidiShip-M; REAPER: Preferences → MIDI Devices — выключить MidiShip-M).
+   После этого **перезапустите DAW**. В Windows USB-MIDI-устройство обычно может открыть только одна программа,
+   а Link Host работает с ним напрямую. Если вход всё ещё занят DAW, в сервисном меню на экране Info (10 кликов по энкодеру → Info) будет *IN busy*.
+   Со старой прошивкой прибор может называться **TinyUSB MIDI** — Link Host находит его и под этим именем.
+3. Вставьте **MidiShip Link Host** (VST3-инструмент) — дальше всё как на Mac, по правой кнопке.
+
+**Cubase на Windows — следование за выбранным треком.** С прошивкой MidiShip-M **1.7 или новее** (порт Host) ничего
+ставить не нужно: у поверхности выбирается второй порт прибора (*MIDIIN2 (MidiShip-M)* / *MIDIOUT2 (MidiShip-M)*),
+см. раздел Cubase. **Только для старой прошивки:** шины IAC в Windows нет, нужен виртуальный MIDI-порт: установите бесплатный [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) (или loopback-порт Windows MIDI
+Services в Windows 11) и создайте порт, лучше с именем **MidiShip Host Select** (подойдёт любое, см. раздел Cubase). Затем MIDI Remote Manager → Import Script →
+`MidiShip_LinkHost.midiremote` и добавьте поверхность с этим портом на вход и выход. Нужна Cubase 12 или новее.
+
+**REAPER** следует за выбранным треком сам. Logic Pro под Windows нет.
 
 ## Сборка
 Для разработчиков: см. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — сборка из исходников, тесты, отладочный лог.
 
 ## Ограничения и риски
 
+* **REAPER: только VST3.** Слежение за выбранным треком и режим *DAW instrument* работают только в VST3-версии:
+  AU-плагинам REAPER не даёт доступ к своему API. На экране Info `REAPER AU: use VST3` — замените плагин на
+  VST3i: MidiShip Link Host.
 * **Песочница Logic.** На Apple silicon Logic может запускать плагины вне процесса (AUHostingService).
   Тогда запуск помощника сканирования может быть запрещён, и VST3 сканируются в процессе Logic —
   падение чужого VST3 уронит его (после перезапуска файл будет в чёрном списке). AU-список от этого не зависит.

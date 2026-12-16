@@ -1,7 +1,37 @@
 // MidiShip Link Host console test without a DAW: processor + Apple DLSMusicDevice (on every Mac).
 // Checks: synth loading, row binding, Value -> synth, synth -> Value, sound, save/restore.
 #include "../Source/PluginProcessor.h"
+#include "../Source/DawInstrument.h"
 
+
+// ---- stub REAPER track for the "DAW instrument" test ----
+namespace stubreaper
+{
+    struct Fx { std::string name, guid; std::vector<std::string> pn; std::vector<double> pv; };
+    static std::vector<Fx> fx;
+    static int lastT = 0, lastF = -1, lastP = -1;
+    static int sets = 0;
+    static int count (void*) { return (int) fx.size(); }
+    static bool name (void*, int f, char* b, int n) { std::snprintf (b, (size_t) n, "%s", fx[(size_t) f].name.c_str()); return true; }
+    static void* guid (void*, int f) { return (void*) fx[(size_t) f].guid.c_str(); }
+    static void g2s (const void* g, char* d) { std::snprintf (d, 64, "%s", (const char*) g); }
+    static int np (void*, int f) { return (int) fx[(size_t) f].pn.size(); }
+    static bool pname (void*, int f, int p, char* b, int n) { std::snprintf (b, (size_t) n, "%s", fx[(size_t) f].pn[(size_t) p].c_str()); return true; }
+    static double get (void*, int f, int p) { return fx[(size_t) f].pv[(size_t) p]; }
+    static bool set (void*, int f, int p, double v) { fx[(size_t) f].pv[(size_t) p] = v; ++sets; return true; }
+    static bool touched (int* t, int* f, int* p) { *t = lastT; *f = lastF; *p = lastP; return true; }
+    static double info (void*, const char*) { return 1.0; }
+    static std::shared_ptr<ReaperFxApi> api()
+    {
+        auto a = std::make_shared<ReaperFxApi>();
+        static int trackObj = 0;
+        a->track = &trackObj;
+        a->TrackFX_GetCount = count; a->TrackFX_GetFXName = name; a->TrackFX_GetFXGUID = guid; a->guidToString = g2s;
+        a->TrackFX_GetNumParams = np; a->TrackFX_GetParamName = pname; a->TrackFX_GetParamNormalized = get;
+        a->TrackFX_SetParamNormalized = set; a->GetLastTouchedFX = touched; a->GetMediaTrackInfo_Value = info;
+        return a;
+    }
+}
 static int failures = 0;
 static void check (bool ok, const juce::String& what)
 {
@@ -84,7 +114,7 @@ struct FakeSynth : juce::AudioPluginInstance
 
 // Timeline jump: Value 1 jumps 0.20 -> 0.8137, then 1.5 s of "real" time (10.7 ms blocks + timer).
 // reassert: the host in Read sets the automation value again every block.
-static int jumpTest (bool cc14, bool reassert)
+static int jumpTest (bool cc14, bool reassert, float from = 0.2f, float to = 0.8137f)
 {
     LinkHostProcessor p;
     p.isolatedForTest = true;       // a real MidiShip-M (if connected) takes no part
@@ -106,15 +136,15 @@ static int jumpTest (bool cc14, bool reassert)
             juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
         }
     };
-    p.values[0]->setValueNotifyingHost (0.2f);
-    run (800, reassert ? 0.2f : -1.0f);
+    p.values[0]->setValueNotifyingHost (from);
+    run (800, reassert ? from : -1.0f);
     std::vector<LinkHostProcessor::MotorEvent> ev;
     p.drainMotorLog (ev);
     ev.clear();
 
     const double t0 = juce::Time::getMillisecondCounterHiRes();
-    p.values[0]->setValueNotifyingHost (0.8137f);   // jump
-    run (1500, reassert ? 0.8137f : -1.0f);
+    p.values[0]->setValueNotifyingHost (to);   // jump
+    run (1500, reassert ? to : -1.0f);
     p.drainMotorLog (ev);
     int n = 0;
     std::cout << "  jump " << (cc14 ? "14-bit" : "7-bit") << (reassert ? ", host re-asserts value" : ", flat automation") << ":";
@@ -172,6 +202,10 @@ static bool knobTest()
 int main()
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    // the Cubase port choice is kept in a test folder, not in the user's settings
+    const auto settingsDir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("linkhost-test-settings");
+    settingsDir.deleteRecursively();
+    setenv ("LINKHOST_SETTINGS_DIR", settingsDir.getFullPathName().toRawUTF8(), 1);
     std::cout << "MidiShip Link Host test" << std::endl;
 
     if (std::getenv ("LINKHOST_SCAN") != nullptr)   // separate mode: VST3 scan (user cache)
@@ -188,13 +222,40 @@ int main()
         return vst3 > 0 ? 0 : 1;
     }
 
+    // ---- automation jump right after the device reported its fader (Logic: 0 -> max did not move the motor) ----
+    {
+        LinkHostProcessor p;
+        p.isolatedForTest = true;
+        p.followTrack = false;
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        auto run = [&] (int ms) { for (auto end = juce::Time::getMillisecondCounter() + (juce::uint32) ms; juce::Time::getMillisecondCounter() < end;)
+                                  { p.processBlock (buf, midi); juce::MessageManager::getInstance()->runDispatchLoopUntil (10); } };
+        p.values[0]->setValueNotifyingHost (0.0f);
+        run (300);
+        p.deviceFaderForTest (0, 0);   // the device reports its position
+        run (30);
+        std::vector<LinkHostProcessor::MotorEvent> ev;
+        p.drainMotorLog (ev);
+        ev.clear();
+        p.values[0]->setValueNotifyingHost (1.0f);   // automation jump, within 300 ms of the report
+        run (800);
+        p.drainMotorLog (ev);
+        bool sent = false;
+        for (auto& e : ev) sent = sent || (e.slot == 0 && e.v14 > 16000);
+        check (sent, "jump right after a fader report still reaches the motor (" + juce::String ((int) ev.size()) + " events)");
+        p.releaseResources();
+    }
+
     if (std::getenv ("LINKHOST_JUMP") != nullptr)
     {
         juce::ScopedJuceInitialiser_GUI g2;
         int worst = 0;
         for (bool c14 : { false, true })
             for (bool re : { false, true })
-                worst = juce::jmax (worst, jumpTest (c14, re));
+                worst = juce::jmax (worst, juce::jmax (jumpTest (c14, re), jumpTest (c14, re, 0.0f, 1.0f), jumpTest (c14, re, 1.0f, 0.0f)));
         std::cout << (worst == 1 ? "JUMP OK: one target per jump" : "JUMP: extra targets after a jump") << std::endl;
         const bool knob = knobTest();
         std::cout << (knob ? "KNOB OK: motor follows the synth knob smoothly" : "KNOB: motor lags/steps behind the synth knob") << std::endl;
@@ -291,7 +352,8 @@ int main()
         proc.bindRow (kEncSlot, juce::jmin (3, params.size() - 1));
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         pump (2500);
-        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+        const auto* sc = std::getenv ("LINKHOST_SNAPSHOT_SCALE");   // e.g. 1.25 = Windows 125 %
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, sc != nullptr ? (float) std::atof (sc) : 2.0f);
         juce::File f (juce::String::fromUTF8 (shot));
         f.deleteFile();
         juce::FileOutputStream os (f);
@@ -398,6 +460,235 @@ int main()
 
     proc.unloadInstrument();
     check (! proc.hasInstrument(), "unloaded");
+
+    // ---- instrument source B: "DAW instrument" (stub REAPER track: Link Host + ReaSynth) ----
+    {
+        using namespace stubreaper;
+        fx = { { "VST3i: MidiShip Link Host (MidiShip)", "{SELF}", { "Fader 1" }, { 0.0 } },
+               { "VSTi: ReaSynth (Cockos)", "{SYNTH}", { "Volume", "Attack", "Cutoff" }, { 0.5, 0.1, 0.3 } } };
+        proc.dawApiForTest = api();
+        proc.useDawInstrument();
+        check (proc.isDawInstrument() && proc.getInstrument() != nullptr
+               && proc.getInstrument()->getParameters().size() == 3, "DAW instrument: 3 track parameters, Link Host itself skipped");
+        const auto names = proc.instrumentParamNames();
+        check (names[2] == "ReaSynth: Cutoff", "DAW instrument: names \"FX: parameter\" (" + names[2] + ")");
+        proc.bindRow (0, 2);   // Fader 1 -> ReaSynth Cutoff
+        check (proc.rowResolved (0), "DAW instrument: Fader 1 bound to Cutoff");
+        // fader -> DAW
+        proc.uiBeginGesture (0); proc.uiSetValue (0, 0.8f); proc.uiEndGesture (0);
+        pump (300);
+        check (std::abs (fx[1].pv[2] - 0.8) < 1.0e-3, "DAW instrument: fader writes the track FX parameter (" + juce::String (fx[1].pv[2]) + ")");
+        // DAW knob -> Value 1 (motor)
+        fx[1].pv[2] = 0.25;
+        pump (400);
+        check (std::abs (proc.slotNorm (0) - 0.25f) < 1.0e-3f, "DAW instrument: knob in the DAW moves fader 1 (" + juce::String (proc.slotNorm (0)) + ")");
+        // FX moved: a new FX in front of ReaSynth, the binding follows the GUID
+        fx.insert (fx.begin() + 1, { "JS: Gain", "{GAIN}", { "Gain" }, { 0.5 } });
+        pump (600);
+        check (proc.rowResolved (0) && proc.getInstrument()->getParameters().size() == 4
+               && proc.slotParamName (0) == "ReaSynth: Cutoff", "DAW instrument: binding survives reordering FX (" + proc.slotParamName (0) + ")");
+        fx[2].pv[2] = 0.6;
+        pump (400);
+        check (std::abs (proc.slotNorm (0) - 0.6f) < 1.0e-3f, "DAW instrument: feedback after reordering");
+        // Learn: touch Attack in the DAW
+        proc.startParamLearn (1);
+        pump (700);
+        fx[2].pv[1] = 0.7; lastT = 1; lastF = 2; lastP = 1;
+        pump (600);
+        check (proc.slotParamName (1) == "ReaSynth: Attack", "DAW instrument: Learn by touching a DAW knob (" + proc.slotParamName (1) + ")");
+        // saved and restored
+        juce::MemoryBlock st;
+        proc.getStateInformation (st);
+        proc.unloadInstrument();
+        check (! proc.isDawInstrument(), "DAW instrument: back to hosted plug-in");
+        proc.setStateInformation (st.getData(), (int) st.getSize());
+        pump (300);
+        check (proc.isDawInstrument() && proc.slotParamName (0) == "ReaSynth: Cutoff", "DAW instrument: restored from the saved state");
+        proc.unloadInstrument();
+        proc.dawApiForTest.reset();
+    }
+
+    // ---- DAW instrument in Cubase: Quick Controls 1..5 of the selected track (MIDI Remote script) ----
+    {
+        proc.cubaseForTest = true;
+        proc.useDawInstrument();
+        check (proc.isDawInstrument() && proc.quickControls.load() && proc.slotParamName (0) == "Quick Control 1"
+               && proc.slotParamName (kEncSlot) == "Quick Control 5", "Cubase: faders 1-4 / encoder = Quick Controls 1-5");
+        // the script reports the host value of Quick Control 2 -> fader 2
+        proc.port->feedbackValue[1] = 12000;
+        proc.port->feedbackSeq[1].fetch_add (1);
+        pump (300);
+        check (std::abs (proc.slotNorm (1) - 12000.0f / 16383.0f) < 1.0e-3f, "Cubase: Quick Control value from the host moves fader 2");
+        proc.unloadInstrument();
+        proc.cubaseForTest = false;
+    }
+
+    // ---- the host stops calling processBlock (REAPER: idle track): selecting the track still moves the motors ----
+    {
+        LinkHostProcessor a, b;
+        for (auto* x : { &a, &b })
+        {
+            x->isolatedForTest = true;
+            x->setRateAndBufferSizeDetails (48000.0, 512);
+            x->prepareToPlay (48000.0, 512);
+        }
+        a.values[0]->setValueNotifyingHost (0.2f);
+        b.values[0]->setValueNotifyingHost (0.7f);
+        a.port->claimOwner (&a);
+        pump (400);
+        std::vector<LinkHostProcessor::MotorEvent> ev;
+        b.drainMotorLog (ev);
+        ev.clear();
+        b.port->claimOwner (&b);   // like REAPER: the other track got selected, no processBlock calls
+        pump (400);
+        b.drainMotorLog (ev);
+        bool moved = false;
+        for (auto& e : ev) moved = moved || (e.slot == 0 && std::abs (e.v14 - juce::roundToInt (0.7f * 16383)) < 200);
+        check (moved, "idle track: becoming the selected one sends its fader values (" + juce::String ((int) ev.size()) + " events)");
+        a.releaseResources(); b.releaseResources();
+        proc.port->claimOwner (&proc);
+    }
+
+    // ---- the hand moved the device faders (touch + CC + release go to every instance), then another track is
+    //      selected: its values must reach the motors (Windows: they did not, until a fader was moved in the window) ----
+    {
+        LinkHostProcessor a, b;
+        for (auto* x : { &a, &b })
+        {
+            x->isolatedForTest = true;
+            x->setRateAndBufferSizeDetails (48000.0, 512);
+            x->prepareToPlay (48000.0, 512);
+        }
+        a.values[0]->setValueNotifyingHost (0.2f);
+        b.values[0]->setValueNotifyingHost (0.7f);
+        a.port->claimOwner (&a);
+        pump (400);
+        const uint8_t ch = (uint8_t) a.deviceChannelForTest();
+        for (auto* x : { &a, &b }) x->deviceMidiForTest ((uint8_t) (0x90 | ch), 0x68, 127);   // touch fader 1
+        for (int v = 30; v <= 60; v += 10)
+        {
+            for (auto* x : { &a, &b }) x->deviceMidiForTest ((uint8_t) (0xB0 | ch), (uint8_t) a.deviceCcForTest (0), (uint8_t) v);
+            pump (30);
+        }
+        for (auto* x : { &a, &b }) x->deviceMidiForTest ((uint8_t) (0x90 | ch), 0x68, 0);   // release
+        pump (600);
+        std::vector<LinkHostProcessor::MotorEvent> ev;
+        b.drainMotorLog (ev);
+        ev.clear();
+        b.port->claimOwner (&b);   // another track selected
+        pump (500);
+        b.drainMotorLog (ev);
+        bool moved = false;
+        for (auto& e : ev) moved = moved || (e.slot == 0 && std::abs (e.v14 - juce::roundToInt (0.7f * 16383)) < 200);
+        check (moved, "after moving the device faders, selecting another track moves the motors (" + juce::String ((int) ev.size()) + " events)");
+        ev.clear();
+        a.drainMotorLog (ev);
+        ev.clear();
+        a.port->claimOwner (&a);   // and back
+        pump (500);
+        a.drainMotorLog (ev);
+        bool back = false;
+        for (auto& e : ev) back = back || (e.slot == 0 && std::abs (e.v14 - juce::roundToInt (60 / 127.0f * 16383)) < 300);
+        check (back, "and back to the first track (" + juce::String ((int) ev.size()) + " events)");
+        a.releaseResources(); b.releaseResources();
+        proc.port->claimOwner (&proc);
+    }
+
+    // ---- Cubase through the device's Host port (firmware relay), with a stub device + stub firmware ----
+    {
+        bool realDevice = false;
+        for (auto& d : juce::MidiOutput::getAvailableDevices()) realDevice = realDevice || d.name.startsWithIgnoreCase ("MidiShip-M");
+        if (realDevice)
+            std::cout << "  (skip: a real MidiShip-M is connected — the Host port test needs a stub device)" << std::endl;
+        else
+        {
+            struct FirmwareStub : juce::MidiInputCallback
+            {
+                std::unique_ptr<juce::MidiOutput> out;   // "MidiShip-M" source: device -> computer, main port
+                std::atomic<int> queries { 0 }, pitchBends { 0 };
+                void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
+                {
+                    if (! m.isSysEx() || m.getSysExDataSize() < 5) return;
+                    const auto* d = m.getSysExData();
+                    if (d[0] != 0x7D || d[1] != 0x4D || d[2] != 0x53) return;
+                    if (d[3] == 0x61 && m.getSysExDataSize() >= 8 && d[4] == 0x7D && d[7] == 0x49)
+                    {
+                        ++queries;   // the script (on the Host port) answers; the firmware relays it to the main port
+                        const uint8_t beacon[] = { 0x7D, 0x4D, 0x53, 0x48, 0x01 };
+                        out->sendMessageNow (juce::MidiMessage::createSysExMessage (beacon, (int) sizeof (beacon)));
+                    }
+                    if (d[3] == 0x60 && d[4] == 0x0E) ++pitchBends;   // Quick Control -> pitch bend on the Host port
+                }
+            } fw;
+            fw.out = juce::MidiOutput::createNewDevice ("MidiShip-M");
+            auto fwIn   = juce::MidiInput::createNewDevice ("MidiShip-M", &fw);
+            auto hostIn = juce::MidiOutput::createNewDevice ("MidiShip-M Host");   // only its name matters here
+            check (fw.out != nullptr && fwIn != nullptr && hostIn != nullptr, "stub device with Host port created");
+            if (fw.out != nullptr && fwIn != nullptr && hostIn != nullptr)
+            {
+                fwIn->start();
+                pump (300);
+                proc.port->rescanNow();
+                proc.port->rescanHostPort (true);
+                for (int t = 0; t < 12 && ! proc.port->surfaceHandshake(); ++t) pump (250);
+                check (proc.port->hostViaDevice() && proc.port->getHostPortName() == "MidiShip-M Host",
+                       "Cubase via the device's Host port (" + proc.port->getHostPortName() + ")");
+                check (fw.queries.load() > 0 && proc.port->surfaceHandshake(), "query through the device, script answered");
+                const uint8_t sel[] = { 0x7D, 0x4D, 0x53, 0x50, 'H', 'o', 's', 't', 'T', 'r', 'k' };
+                fw.out->sendMessageNow (juce::MidiMessage::createSysExMessage (sel, (int) sizeof (sel)));
+                pump (300);
+                check (proc.port->getSelectedStripName() == "HostTrk", "selected track through the device (" + proc.port->getSelectedStripName() + ")");
+                proc.port->sendQuickControl (0, 8192);
+                pump (300);
+                check (fw.pitchBends.load() > 0, "Quick Control goes to the Host port through the device");
+                fwIn->stop();
+            }
+            fwIn.reset(); fw.out.reset(); hostIn.reset();
+            pump (300);
+            proc.port->rescanNow();
+            proc.port->rescanHostPort (true);
+        }
+    }
+
+    // ---- Cubase script port with any name: the plug-in asks, the script (stub) answers with its beacon ----
+    // (older firmware; a connected MidiShip-M with the Host port is used instead, so then this is skipped)
+    if (proc.port->hostViaDevice())
+        std::cout << "  (skip: the connected MidiShip-M has the Host port — virtual-port test not applicable)" << std::endl;
+    else
+    {
+        struct ScriptStub : juce::MidiInputCallback
+        {
+            std::unique_ptr<juce::MidiOutput> out;
+            std::atomic<int> queries { 0 };
+            void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
+            {
+                const auto* d = m.getSysExData();
+                if (m.isSysEx() && m.getSysExDataSize() >= 4 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && d[3] == 0x49)
+                {
+                    ++queries;
+                    const uint8_t beacon[] = { 0x7D, 0x4D, 0x53, 0x48, 0x01 };
+                    if (out) out->sendMessageNow (juce::MidiMessage::createSysExMessage (beacon, (int) sizeof (beacon)));
+                }
+            }
+        } stub;
+        stub.out = juce::MidiOutput::createNewDevice ("LinkHostTest virtual");
+        auto stubIn = juce::MidiInput::createNewDevice ("LinkHostTest virtual", &stub);
+        check (stub.out != nullptr && stubIn != nullptr, "test virtual port created");
+        if (stub.out != nullptr && stubIn != nullptr)
+        {
+            stubIn->start();
+            pump (300);
+            proc.port->rescanHostPort (true);   // like Rescan: query goes out, the stub answers
+            for (int t = 0; t < 16 && proc.port->getHostPortName() != "LinkHostTest virtual"; ++t) pump (250);
+            check (stub.queries.load() > 0, "query reached the script port (" + juce::String (stub.queries.load()) + ")");
+            check (proc.port->getHostPortName() == "LinkHostTest virtual" && proc.port->surfaceHandshake(),
+                   "Cubase link port found by the answer (" + proc.port->getHostPortName() + ")");
+            check (settingsDir.getChildFile ("cubase-port.xml").loadFileAsString().contains ("LinkHostTest virtual"),
+                   "Cubase link port remembered");
+            stubIn->stop();
+        }
+    }
+
     proc.releaseResources();
 
     // the built VST3 and AU load as instruments

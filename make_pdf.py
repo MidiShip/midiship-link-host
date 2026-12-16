@@ -40,6 +40,16 @@ for line in src.splitlines():
         else: code.append(line)
         continue
     if line.startswith("```"): flush(); close_lists(); code = []; continue
+    if line.startswith("|"):   # Markdown table
+        flush(); close_lists()
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if all(re.fullmatch(r":?-{3,}:?", c) for c in cells): continue
+        first = not out or not out[-1].endswith("</tr>")
+        tagc = "th" if first else "td"
+        row = "<tr>" + "".join(f"<{tagc}>{inline(c)}</{tagc}>" for c in cells) + "</tr>"
+        out.append(("<table>" if first else "") + row)
+        continue
+    if out and out[-1].endswith("</tr>"): out[-1] += "</table>"
     m = re.match(r"^(#{1,4}) (.*)", line)
     if m: flush(); close_lists(); n = len(m[1]); out.append(f"<h{n}>{inline(m[2])}</h{n}>"); continue
     m = re.match(r"^(\s*)([*-]|\d+\.) (.*)", line)
@@ -68,6 +78,7 @@ code {{ font: 9pt Menlo, monospace; background: #f1f1f3; padding: 0 3px; border-
 pre {{ font: 9pt Menlo, monospace; background: #f1f1f3; padding: 8px; border-radius: 4px; white-space: pre-wrap; }}
 img.shot {{ float: right; width: 150px; margin: 0 0 8px 14px; border-radius: 6px; }}
 li {{ margin: 2px 0; }}
+table {{ border-collapse: collapse; font-size: 9.5pt; margin: 6px 0; }} th, td {{ border: 1px solid #ccc; padding: 3px 5px; vertical-align: top; text-align: left; }} th {{ background: #f1f1f3; }}
 </style></head><body><div class="cover"><img src="{logo}"><div><h1>MidiShip Link Host</h1>{SUBTITLE}</div></div>
 {"".join(out).replace("<h1>MidiShip Link Host</h1>", "", 1)}</body></html>"""
 htmlpath = os.path.join(here, "build", "USER_GUIDE.html")

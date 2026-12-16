@@ -1,6 +1,7 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "PluginProcessor.h"
+#include "DawInstrument.h"
 #include "PluginEditor.h"
 
 //==============================================================================
@@ -48,10 +49,21 @@ static int64_t msNow() { return (int64_t) juce::Time::getMillisecondCounter(); }
  #define MIDISHIP_HOST_DEBUG 0
 #endif
 
+#if MIDISHIP_HOST_DEBUG
+static juce::File debugDir()   // /tmp on macOS, %TEMP% on Windows
+{
+   #if JUCE_MAC
+    return juce::File ("/tmp");
+   #else
+    return juce::File::getSpecialLocation (juce::File::tempDirectory);
+   #endif
+}
+#endif
+
 bool LinkHostProcessor::debugEnabled()
 {
    #if MIDISHIP_HOST_DEBUG
-    static const bool on = juce::File ("/tmp/midiship-link-host-debug").exists();
+    static const bool on = debugDir().getChildFile ("midiship-link-host-debug").exists();
     return on;
    #else
     return false;
@@ -62,7 +74,7 @@ void LinkHostProcessor::debugText ([[maybe_unused]] const juce::String& s)
 {
    #if MIDISHIP_HOST_DEBUG
     if (! debugEnabled()) return;
-    juce::File f ("/tmp/midiship-link-host.log");
+    juce::File f (debugDir().getChildFile ("midiship-link-host.log"));
     if (f.getSize() > 8 * 1024 * 1024) f.deleteFile();
     f.appendText (juce::String (juce::Time::getMillisecondCounterHiRes(), 1) + "  #" + juce::String (instanceId) + " " + s + "\n");
    #endif
@@ -154,7 +166,8 @@ void LinkHostProcessor::followLogicSelection()
 
 //==============================================================================
 LinkHostProcessor::LinkHostProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+    : AudioProcessor (kMidiFxBuild ? BusesProperties()
+                                   : BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
     static std::atomic<int> nextId { 1 };
     instanceId = nextId.fetch_add (1);
@@ -329,6 +342,9 @@ void LinkHostProcessor::installInner (std::unique_ptr<juce::AudioPluginInstance>
     }
 
     for (auto& n : noisyParam) n = false;
+    dawMode = dynamic_cast<DawTrackInstrument*> (inner.get()) != nullptr
+           || dynamic_cast<CubaseQuickControls*> (inner.get()) != nullptr;
+    quickControls = dynamic_cast<CubaseQuickControls*> (inner.get()) != nullptr;
     innerTail = inner->getTailLengthSeconds();
     setLatencySamples (inner->getLatencySamples());
     resolveTargets (true);
@@ -357,16 +373,61 @@ void LinkHostProcessor::unloadInstrument()
         old->removeListener (this);
         old->releaseResources();
     }
+    dawMode = false;
+    quickControls = false;
     innerTail = 0.0;
     setLatencySamples (0);
     resolveTargets (false);
     if (onInstrumentChanged) onInstrumentChanged();
 }
 
+bool LinkHostProcessor::hostIsCubase() const
+{
+    if (cubaseForTest) return true;
+    const juce::PluginHostType host;
+    return wrapperType == wrapperType_VST3 && (host.isCubase() || host.isNuendo());
+}
+
+bool LinkHostProcessor::canUseDawInstrument()
+{
+    ReaperFxApi api;
+    return makeReaperFxApi (api) || hostIsCubase();
+}
+
+void LinkHostProcessor::useDawInstrument()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    ReaperFxApi api;
+    if (! makeReaperFxApi (api))
+    {
+        if (! hostIsCubase()) return;
+        // Cubase: Quick Controls of the selected track via the MIDI Remote script; fader N = Quick Control N
+        ++loadGeneration;
+        installInner (std::make_unique<CubaseQuickControls> (*port), nullptr);
+        for (int r = 0; r < kNumRows; ++r)
+            if (! rowResolved (r)) bindRow (r, r);   // bindings of another source do not apply here
+        claimByUser();
+        return;
+    }
+    ++loadGeneration;
+    auto d = std::make_unique<DawTrackInstrument> (api);
+    auto flag = alive;
+    // FX added, removed or moved on the track: rebuild (bindings follow by FX GUID + parameter index)
+    d->onStructureChanged = [this, flag] { if (*flag && dawMode.load()) useDawInstrument(); };
+    installInner (std::move (d), nullptr);
+}
+
 void LinkHostProcessor::showSynthWindow()
 {
     JUCE_ASSERT_MESSAGE_THREAD
     if (inner == nullptr) return;
+    if (auto* d = dynamic_cast<DawTrackInstrument*> (inner.get()))
+    {
+        int idx = -1;
+        for (int r = 0; r < kNumRows && idx < 0; ++r) idx = targetIndex[r].load();
+        d->showFxWindowForParam (idx);
+        return;
+    }
     if (synthWindow != nullptr) { synthWindow->toFront (true); return; }
     auto* ed = inner->createEditorAndMakeActive();
     if (ed == nullptr) ed = new juce::GenericAudioProcessorEditor (*inner);
@@ -375,7 +436,7 @@ void LinkHostProcessor::showSynthWindow()
                                                  [this, flag] { if (*flag) closeSynthWindow(); });
     synthWindow->onMoved = [this] (juce::Point<int> p) { synthPos = p; synthPosValid = true; };
     if (synthPosValid)   // same place as last time, if that is still on a screen
-        if (juce::Desktop::getInstance().getDisplays().getDisplayForPoint (synthPos + juce::Point<int> (40, 20)) != nullptr)
+        if (juce::Desktop::getInstance().getDisplays().getDisplayForPoint ((synthPos + juce::Point<int> (40, 20)).toFloat()) != nullptr)
             synthWindow->setTopLeftPosition (synthPos);
 }
 
@@ -383,7 +444,7 @@ void LinkHostProcessor::editorOpened()
 {
     JUCE_ASSERT_MESSAGE_THREAD
     ++editorsOpen;
-    if (openSynthWithEditor.load() && inner != nullptr)
+    if (openSynthWithEditor.load() && inner != nullptr && ! dawMode.load())
     {
         auto flag = alive;   // after the host has shown our editor, so the synth window ends up on top
         juce::MessageManager::callAsync ([this, flag] { if (*flag && editorsOpen > 0 && inner != nullptr) showSynthWindow(); });
@@ -609,7 +670,7 @@ void LinkHostProcessor::audioProcessorParameterChanged (juce::AudioProcessor*, i
     }
 }
 
-void LinkHostProcessor::audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d)
+void LinkHostProcessor::audioProcessorChanged (juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails& d)
 {
     if (d.latencyChanged) latencyDirty = true;
     if (d.programChanged || d.nonParameterStateChanged || d.parameterInfoChanged) resyncAll = true;
@@ -959,15 +1020,22 @@ void LinkHostProcessor::setSlotValueFromDevice (int slot, float norm)
 //==============================================================================
 void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
 {
+    const juce::SpinLock::ScopedLockType pl (processLock);
+    processInternal (audio, midi, false);
+}
+
+void LinkHostProcessor::processInternal (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi, bool idle)
+{
     juce::ScopedNoDenormals noDenormals;
-    lastAudioMs = msNow();
-    audio.clear();
+    if (! idle) lastAudioMs = msNow();
+    const bool daw = passesThrough() || idle;   // idle: nothing is rendered
+    if (! daw) audio.clear();   // DAW instrument: the track's audio passes through untouched
 
     // --- the moment this buffer refers to ---
     const uint64_t now = MidiShipPort::nowHostTime();
     uint64_t when = now;
     bool haveHost = false;
-    if (useHostTime.load())
+    if (useHostTime.load() && ! idle)
         if (auto* ph = getPlayHead())
             if (auto pos = ph->getPosition())
                 if (auto ns = pos->getHostTimeNs())
@@ -978,6 +1046,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 }
     hostTimeAvailable = haveHost;
     bool playing = false;
+    if (! idle)
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
             playing = pos->getIsPlaying();
@@ -1029,7 +1098,13 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
     if (oseq != seenOwnerSeqAudio || driving != wasDriving)
     {
         if (driving && ! wasDriving)
-            for (int i = 0; i < kNumFaders; ++i) lastSent14[i] = -1;
+            for (int i = 0; i < kNumFaders; ++i)
+            {
+                lastSent14[i] = -1;
+                // the hand's last value is no echo any more: the motors stood on another track meanwhile
+                // (a fader moved by hand on this track, then another track and back: fader 1 stayed where it was)
+                echoValue14[i] = -1;
+            }
         seenOwnerSeqAudio = oseq;
         wasDriving = driving;
     }
@@ -1072,7 +1147,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
     // --- slot values -> MidiShip-M motor (and CC to the synth for slots without a parameter) ---
     const double nowMs = juce::Time::getMillisecondCounterHiRes();
     const int refresh = refreshMs.load();
-    const bool thru = thruToInstrument.load();
+    const bool thru = thruToInstrument.load() || kMidiFxBuild;   // MIDI FX: CCs are the whole point
     const bool editing = ui.mode == ShipUi::Mode::edit;
 
     bool encAutoSent = false;   // the encoder was sent to the device not by hand: bring the device screen back to the faders
@@ -1115,6 +1190,7 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 encHeldWhilePlaying = true;
             else if (driving && ! touched && ! isEcho && ! fromHwRecently && ! encInitial)
             {
+                motorDue[i] = false;
                 sendToMotor (i, dch0, dcc, v14, norm, dhi, when, why);
                 if (! fader && ! uiGesture[i]) encAutoSent = true;
                 // "big jump" = only jump/automation/start, not a synth knob turn (otherwise a fast turn
@@ -1123,6 +1199,10 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 motorSent14[i] = v14;
                 motorPending[i] = false;
             }
+            // held back (hand on the fader, or the device has just sent its position): the value was marked as sent,
+            // so a jump of automation got lost until the next change (Logic: 0 -> max did not move the motor).
+            // Send it as soon as the fader is free again.
+            if (fader && driving && ! isEcho && (touched || fromHwRecently)) motorDue[i] = true;
             if (thru && ! editing && ! toParam && ! initial)
             {
                 out.addEvent (juce::MidiMessage::controllerEvent (ch0 + 1, cc, v14 >> 7), 0);
@@ -1135,6 +1215,16 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
         {
             encHeldWhilePlaying = false;
             if (driving && ! touched) { sendToMotor (i, dch0, dcc, v14, norm, dhi, when, 'P'); motorSent14[i] = v14; encAutoSent = true; }
+        }
+        else if (fader && motorDue[i] && driving && ! touched && ! fromHwRecently)
+        {
+            motorDue[i] = false;
+            if (motorSent14[i] < 0 || std::abs (v14 - motorSent14[i]) > 16)
+            {
+                sendToMotor (i, dch0, dcc, v14, norm, dhi, when, 'D');
+                if (motorSent14[i] < 0 || std::abs (v14 - motorSent14[i]) > 1024) motorBigMs[i] = nowMs;
+                motorSent14[i] = v14;
+            }
         }
         else if (motorPending[i] && nowMs - motorBigMs[i] >= kSettleMs)
         {
@@ -1178,6 +1268,8 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                 if (std::abs (v - pushedValue[r].load()) > 1.0e-6f) pushToSynth (r, v);
             }
 
+        if (! daw)
+        {
         inner->setPlayHead (getPlayHead());
         const int total = audio.getNumSamples();
         const int cap = innerBuffer.getNumSamples();
@@ -1202,9 +1294,11 @@ void LinkHostProcessor::processBlock (juce::AudioBuffer<float>& audio, juce::Mid
                     for (int c = 0; c < audio.getNumChannels(); ++c) audio.copyFrom (c, pos, view, 0, 0, n);
             }
         }
+        }
     }
 
-    midi.clear();   // an instrument outputs no MIDI
+    // an instrument outputs no MIDI; as DAW instrument the (filtered) MIDI + CCs of unbound faders go on to the synth
+    if (daw) midi.swapWith (out); else midi.clear();
 }
 
 //==============================================================================
@@ -1331,8 +1425,29 @@ void LinkHostProcessor::timerCallback()
 {
     const auto nowMs = msNow();
 
+    // the host does not call processBlock (idle track): keep the device in step from here, 50 Hz
+    if (prepared && (++idleTick & 1) == 0 && nowMs - lastAudioMs.load() > 200 && processLock.tryEnter())
+    {
+        idleAudio.clear();
+        idleMidi.clear();
+        processInternal (idleAudio, idleMidi, true);
+        processLock.exit();
+    }
+
     if (learnSlot.load() >= 0 && learnStage.load() == 1)
         learnFinish();
+
+    if (dawMode.load())
+        if (auto* d = dynamic_cast<DawTrackInstrument*> (inner.get())) d->setLearning (learnRow.load() >= 0);
+
+    // Cubase Quick Controls: the hand on fader k -> touch of Quick Control k (automation Touch / Latch)
+    if (quickControls.load())
+        for (int f = 0; f < kNumFaders; ++f)
+            if (const bool t = hwTouched[f].load(); t != qcTouchSent[f])
+            {
+                qcTouchSent[f] = t;
+                port->sendQuickControlTouch (f, t);
+            }
 
     // Learn param: a synth knob moved
     if (learnRow.load() >= 0)
@@ -1408,6 +1523,7 @@ void LinkHostProcessor::timerCallback()
             {
                 begin();
                 echoValue14[i] = v;
+                motorSent14[i] = v;   // the fader is physically there
                 setSlotValueFromDevice (i, (float) v / 16383.0f);
             }
         }
@@ -1505,23 +1621,25 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
     auto apply = [this, xml]
     {
         auto& r = *xml;
-        port->setPreferredName (r.getStringAttribute ("port", "MidiShip-M"));
-        latencyMs        = (float) r.getDoubleAttribute ("latencyMs", 0.0);
-        touchTimeoutMs   = r.getIntAttribute ("touchTimeoutMs", 400);
-        refreshMs        = r.getIntAttribute ("refreshMs", 0);
-        thruToInstrument = r.getBoolAttribute ("thru", true);
-        useHostTime      = r.getBoolAttribute ("useHostTime", true);
+        // The device port, timing, follow and window options are automatic / fixed now (no menu any more):
+        // values saved by older versions are ignored.
+        port->setPreferredName ("MidiShip-M");
+        latencyMs        = 0.0f;
+        touchTimeoutMs   = 400;
+        refreshMs        = 0;
+        thruToInstrument = true;
+        useHostTime      = true;
         cc14      = r.getBoolAttribute ("cc14", false);
         sendAllCC = r.getBoolAttribute ("sendAllCC", false);
         extended  = r.getBoolAttribute ("extended", false);
         currentPreset = juce::jlimit (0, kNumPresets - 1, r.getIntAttribute ("preset", 0));
         pushedPreset = currentPreset;
-        deviceIp = r.getStringAttribute ("deviceIp");
-        followTrack = r.getBoolAttribute ("followTrack", true);
-        followSurface = r.getBoolAttribute ("followSurface", true);
+        deviceIp = {};   // the Wi-Fi copy of the assignments is gone from the menu: USB SysEx writes them
+        followTrack = true;
+        followSurface = true;
         surfaceAlias = r.getStringAttribute ("surfaceAlias");
         showParamNames = r.getBoolAttribute ("showNames", true);
-        openSynthWithEditor = r.getBoolAttribute ("synthWithEditor", true);
+        openSynthWithEditor = true;
         synthPosValid = r.hasAttribute ("synthX") && r.hasAttribute ("synthY");
         if (synthPosValid) synthPos = { r.getIntAttribute ("synthX"), r.getIntAttribute ("synthY") };
         port->setAlias (surfaceAlias, this);
@@ -1562,6 +1680,21 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
             {
                 juce::MemoryBlock mb;
                 mb.fromBase64Encoding (inst->getStringAttribute ("state"));
+                if (desc.pluginFormatName == DawTrackInstrument::kFormatName)   // instrument source B
+                {
+                    if (! dawMode.load())
+                    {
+                        if (canUseDawInstrument()) useDawInstrument();
+                        else
+                        {
+                            // not REAPER (yet): keep the choice in the saved state
+                            const juce::ScopedLock sl (stateLock);
+                            pendingInnerXml = std::make_unique<juce::XmlElement> (*inst);
+                        }
+                    }
+                }
+                else
+                {
                 const bool same = inner != nullptr && inner->getPluginDescription().isDuplicateOf (desc)
                                   && inner->getPluginDescription().fileOrIdentifier == desc.fileOrIdentifier;
                 if (same)
@@ -1575,6 +1708,7 @@ void LinkHostProcessor::setStateInformation (const void* data, int size)
                         pendingInnerXml = std::make_unique<juce::XmlElement> (*inst);
                     }
                     loadInstrument (desc, &mb);
+                }
                 }
             }
         }

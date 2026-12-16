@@ -1,6 +1,7 @@
 // Copyright (c) 2026 MidiShip
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// MidiShip Link Host — direct CoreMIDI connection to the MidiShip-M controller.
+// MidiShip Link Host — direct MIDI connection to the MidiShip-M controller
+// (macOS: CoreMIDI in MidiShipPort.mm; Windows: JUCE MIDI devices in MidiShipPortWin.cpp).
 // One shared object per process (SharedResourcePointer): all plug-in instances
 // send to the same port and receive the incoming fader CCs.
 #pragma once
@@ -28,12 +29,44 @@ public:
     MidiShipPort();
     ~MidiShipPort();
 
-    // Real-time safe: no allocations or locks. hostTime in mach_absolute_time units, 0 = now.
+    // Real-time safe: no allocations or blocking. hostTime in host-time units (nowHostTime()), 0 = now.
     void sendShort (uint8_t status, uint8_t data1, uint8_t data2, uint64_t hostTime);
     void sendCC14 (int channel0, int cc, int value14, bool hiRes, uint64_t hostTime);
 
     // SysEx (payload without F0 / F7), sent as one MIDI 1.0 packet. Not for the audio thread.
     void sendSysEx (const uint8_t* payload, size_t size);
+
+    // To the Cubase MIDI Remote script over "MidiShip Host Select": Quick Control k (0..4) = value 0..16383,
+    // sent as pitch bend on MIDI channel k+1 (14 bit). Message thread.
+    void sendQuickControl (int k, int value14);
+    // fader k touched / released (Cubase automation Touch mode): Note On 104+k, channel 1, velocity 127 / 0
+    void sendQuickControlTouch (int k, bool touched);
+    void sendToHostScript (const uint8_t* bytes, int n);   // through the device's Host port or a virtual port
+    // MidiShip-M with the Host port (firmware host-port relay): the Cubase surface uses "MidiShip-M Host"
+    // (Windows: "MIDIIN2 (MidiShip-M)" / "MIDIOUT2 (MidiShip-M)"); the device passes messages between it and us.
+    static bool isDeviceHostPortName (const juce::String& n)
+    {
+        return n.containsIgnoreCase ("MidiShip-M Host")
+            || ((n.startsWithIgnoreCase ("MIDIIN2 (") || n.startsWithIgnoreCase ("MIDIOUT2 (")) && n.containsIgnoreCase ("MidiShip"));
+    }
+    bool hostViaDevice() const;                    // Auto (or the Host port chosen) and the device has it
+    juce::String getDeviceHostPortName() const;
+    // diagnostics (Info screen): what arrives on the Cubase script port
+    std::atomic<int> hostRxAll { 0 }, hostRxSysEx { 0 }, hostRxScript { 0 }, hostLastSx { -1 };
+    bool hostPortOpen() const;
+    // "where are you?" to the Cubase script: it answers with its beacon (F0 7D 4D 53 48 01 F7). Never to the device.
+    static constexpr uint8_t kHostQuery[] = { 0xF0, 0x7D, 0x4D, 0x53, 0x49, 0x01, 0xF7 };
+    bool hostScriptPortFound() const;
+
+    // Port to the Cubase MIDI Remote script: any virtual port (loopMIDI, IAC bus, Windows MIDI Services).
+    // Auto: the port on which the script's beacon (F0 7D 4D 53 48 v F7, every 2 s) or its messages arrive;
+    // remembered for the next start. A name = only that port. Message thread.
+    juce::String getHostPortName() const;          // connected/learned port, empty = none yet
+    juce::String getHostPortChoice() const;        // "" = Auto
+    void setHostPortChoice (const juce::String& name);
+    juce::StringArray getHostPortCandidates() const;   // input port names (not the device)
+    void rescanHostPort (bool forgetLearned = false);   // forget: search again (Auto)
+    static constexpr const char* kDefaultHostPort = "MidiShip Host Select";
 
     void addListener (Listener*);
     void removeListener (Listener*);
@@ -44,6 +77,8 @@ public:
     juce::StringArray getDestinationNames() const;
 
     bool isConnected() const noexcept       { return destination.load() != 0; }
+    // Device input: 0 = not found, 1 = open, 2 = found but could not be opened (Windows: in use by the DAW)
+    int getInputStatus() const noexcept     { return inputStatus.load(); }
     juce::String getConnectedName() const;
     void rescanNow() { rescan(); }
     int  getSetupError() const noexcept { return setupError; }
@@ -136,6 +171,19 @@ private:
 
     uint32_t client = 0, outPort = 0, inPort = 0;
     std::atomic<uint32_t> destination { 0 };
+    std::atomic<int> inputStatus { 0 };
+    juce::String hostChoice, hostLearned;          // guarded by lock
+   #if JUCE_MAC && ! MSH_PORTABLE_MIDI
+    std::atomic<uint32_t> selectFrom { 0 }, lastScriptSource { 0 }, hostOnlySource { 0 }, hostDest { 0 };
+    uint32_t learnedSource = 0;
+    void pumpHostPort();
+   #endif
+    void loadHostPortSettings();
+    void saveHostPortSettings();
+    bool isScriptSysEx (const uint8_t* d, size_t n) const noexcept
+    {
+        return n >= 4 && d[0] == 0x7D && d[1] == 0x4D && d[2] == 0x53 && (d[3] == 0x48 || d[3] == 0x50 || d[3] == 0x51);
+    }
     uint32_t connectedSource = 0;
     int setupError = 0;   // OSStatus of creating the CoreMIDI client/ports (0 = ok)
 
@@ -170,6 +218,15 @@ private:
     std::map<uintptr_t, juce::String> trackNames;
     std::map<uintptr_t, int> trackColours;
     std::atomic<int> selectedColour { -1 };
+
+   #if ! JUCE_MAC || MSH_PORTABLE_MIDI
+    struct WinImpl;                          // Windows: devices, sender thread, owner file
+    std::unique_ptr<WinImpl> win;
+   #endif
+    void handleSelectSysEx (const uint8_t* d, size_t n);   // the script's SysEx without F0/F7
+    bool handleDeviceScriptSysEx (const uint8_t* d, size_t n);   // from the device (Host port relay): true = used
+    void sendToHostScriptPort (const uint8_t* bytes, int n);    // over the virtual port
+    juce::String deviceHostName;             // guarded by lock; empty = the device has no Host port
 
     juce::WeakReference<MidiShipPort> selfRef;
 
